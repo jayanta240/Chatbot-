@@ -1,0 +1,12 @@
+{
+  "name": "chatbot-platform",
+  "private": true,
+  "version": "0.1.0",
+  "workspaces": ["apps/storefront", "apps/admin", "apps/widget", "packages/contracts"],
+  "scripts": {
+    "dev:storefront": "npm run dev --workspace @chatbot/storefront",
+    "dev:admin": "npm run dev --workspace @chatbot/admin",
+    "dev:widget": "npm run dev --workspace @chatbot/widget",
+    "build": "npm run build --workspaces --if-present"
+  }
+}
