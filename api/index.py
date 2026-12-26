@@ -1,1 +1,1 @@
-from app.main import app
+from apps.api.app.main import app
