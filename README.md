@@ -1,20 +1,42 @@
-# AI E-commerce Chatbot Platform
+# AI Commerce Chatbot Platform
 
-An independent, API-first AI commerce assistant platform with a demo storefront, admin console, embeddable widget, FastAPI backend, MongoDB persistence, Qdrant knowledge retrieval, and Groq-powered conversations.
+A single-deployment commerce demo and independent, API-first chatbot platform.
 
-## Architecture
+## Current stack
 
-- `apps/storefront`: React + Vite demo commerce storefront
-- `apps/admin`: React + Vite administration console
-- `apps/widget`: embeddable chatbot widget
-- `apps/api`: FastAPI backend
-- `packages/contracts`: shared API contracts
-- `docs`: architecture and operational documentation
+- React + Vite storefront and admin UI
+- Node.js + Express API (Hostinger Web/Cloud compatible)
+- MongoDB Atlas for commerce and persistent conversation data
+- Groq as the LLM provider
+- Qdrant for semantic knowledge retrieval
 
-## Initial implementation status
+## Single deployment
 
-This repository is being built incrementally. Configure secrets using deployment environment variables; never commit `.env` files or credentials.
+Express serves the Vite build, API routes and widget assets from one Hostinger Node.js Web App. The repository is connected to Hostinger through GitHub; pushes to the connected branch can trigger automatic redeployment.
 
-## Local development
+## Development
 
-See `docs/development.md` for setup instructions.
+```bash
+npm install
+npm run dev
+```
+
+Production:
+
+```bash
+npm run build
+npm start
+```
+
+## Environment
+
+Copy `.env.example` into your local environment for development. In production, configure variables in Hostinger's Node.js app settings. Never commit credentials.
+
+## Delivery order
+
+1. Complete and verify the MongoDB-backed demo store: 5,000 products, catalogue discovery, cart, guest/registered checkout and order history.
+2. Add the Groq conversation engine and persistent contextual memory.
+3. Integrate Qdrant knowledge ingestion/retrieval, leads, analytics, admin tools and embeddable widget.
+4. Run end-to-end and deployment verification.
+
+The commerce demo is the chatbot's test environment; the chatbot remains independently integrable with other websites through its API and widget.
