@@ -1,12 +1,22 @@
 {
   "name": "chatbot-platform",
   "private": true,
-  "version": "0.1.0",
-  "workspaces": ["apps/storefront", "apps/admin", "apps/widget", "packages/contracts"],
+  "version": "1.0.0",
+  "type": "module",
   "scripts": {
-    "dev:storefront": "npm run dev --workspace @chatbot/storefront",
-    "dev:admin": "npm run dev --workspace @chatbot/admin",
-    "dev:widget": "npm run dev --workspace @chatbot/widget",
-    "build": "npm run build --workspaces --if-present"
+    "dev": "vite --host 0.0.0.0",
+    "build": "vite build"
+  },
+  "dependencies": {
+    "@vitejs/plugin-react": "^4.3.4",
+    "vite": "^6.0.7",
+    "typescript": "^5.7.2",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "lucide-react": "^0.468.0"
+  },
+  "devDependencies": {
+    "@types/react": "^18.3.18",
+    "@types/react-dom": "^18.3.5"
   }
 }
