@@ -75,7 +75,7 @@ function Store() {
   },[page,search,category,sort]);
 
   const [categoryOptions,setCategoryOptions]=useState<string[]>([]);
-  useEffect(()=>{fetch('/api/v1/categories').then(r=>r.ok?r.json():Promise.reject()).then(result=>setCategoryOptions((result.data||[]).map((c:any)=>String(c.category_id||c.slug||c.name||'')).filter(Boolean))).catch(()=>{});},[]);
+  useEffect(()=>{fetch('/api/v1/categories').then(r=>r.ok?r.json():Promise.reject()).then(result=>setCategoryOptions((result.data||[]).map((c:any)=>String(c.name||c.category||'')).filter(Boolean))).catch(()=>{});},[]);
   useEffect(()=>{fetch('/api/v1/cart/'+encodeURIComponent(cartId)).then(r=>r.ok?r.json():Promise.reject()).then((result:CartResponse)=>setCartItems(Array.isArray(result.data?.items)?result.data.items:[])).catch(()=>setCartError('Could not load your saved cart.'));},[cartId]);
   const categories=useMemo(()=>categoryOptions.length?categoryOptions:Array.from(new Set(products.map(p=>p.category_id||p.category).filter(Boolean))) as string[],[products,categoryOptions]);
   function submitSearch(e:FormEvent){e.preventDefault();setPage(1);setSearch(query.trim());}
