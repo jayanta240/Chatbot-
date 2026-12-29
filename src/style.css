@@ -41,3 +41,12 @@
 .chatInlineProductLink{display:inline!important;padding:0!important;margin:0!important;border:0!important;background:transparent!important;color:#245dc5!important;font:inherit!important;font-weight:750!important;text-align:left!important;text-decoration:underline;text-decoration-color:#a9c2ed;text-underline-offset:3px;cursor:pointer}
 .chatInlineProductLink:hover{color:#123d91!important;text-decoration-color:currentColor}
 .chatInlineProductLink span{font-size:.85em}
+
+/* Customer conversation history controls */
+.chatHeaderActions{display:flex;align-items:center;gap:6px}
+.chatHeaderActions button{display:inline-flex;align-items:center;gap:5px;border:1px solid #ffffff38;border-radius:8px;background:#ffffff16;color:#fff;padding:6px 8px;font:600 11px system-ui;cursor:pointer}
+.chatHistoryPanel{max-height:190px;overflow:auto;padding:10px 12px;background:#fff;border-bottom:1px solid #e7ebf2;display:grid;gap:7px}
+.chatHistoryPanel>b{font-size:12px;color:#1c3154}
+.chatHistoryPanel>button{display:grid;gap:3px;text-align:left;border:1px solid #e5ebf3;background:#f8faff;border-radius:8px;padding:8px 10px;color:#253b5d;cursor:pointer}
+.chatHistoryPanel>button span{font-size:12px;font-weight:650;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.chatHistoryPanel>button small,.chatHistoryPanel>p{font-size:10px;color:#718096;margin:0}
