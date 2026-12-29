@@ -20,23 +20,32 @@ const specLabel=(key:string)=>key.replaceAll('_',' ');
 const specValue=(value:any)=>Array.isArray(value)?value.join(', '):typeof value==='object'&&value!==null?JSON.stringify(value):String(value??'—');
 
 function ChatInline({text}:{text:string}) {
-  return <>{text.split(/(\\*\\*[^*]+\\*\\*)/g).map((part,i)=>part.startsWith('**')&&part.endsWith('**')?<strong key={i}>{part.slice(2,-2)}</strong>:<React.Fragment key={i}>{part}</React.Fragment>)}</>;
+  const parts=text.split("**");
+  return <>{parts.map((part,i)=>i%2===1?<strong key={i}>{part}</strong>:<React.Fragment key={i}>{part}</React.Fragment>)}</>;
 }
 function ChatAnswer({content}:{content:string}) {
-  const lines=content.replace(/\\r\\n/g,'\\n').split('\\n');
+  const lines=content.split(String.fromCharCode(10));
   const blocks:React.ReactNode[]=[];
-  let list:{text:string;numbered:boolean}[]=[];
-  const flush=()=>{if(!list.length)return;const numbered=list[0].numbered;const items=list;blocks.push(numbered?<ol key={'ol'+blocks.length}>{items.map((x,i)=><li key={i}><ChatInline text={x.text}/></li>)}</ol>:<ul key={'ul'+blocks.length}>{items.map((x,i)=><li key={i}><ChatInline text={x.text}/></li>)}</ul>);list=[];};
+  let list:string[]=[];
+  const flush=()=>{if(list.length){blocks.push(<ul key={"list"+blocks.length}>{list.map((item,i)=><li key={i}><ChatInline text={item}/></li>)}</ul>);list=[];}};
   lines.forEach((raw,index)=>{
     const line=raw.trim();
     if(!line){flush();return;}
-    if(/^\\|?[\\s:-]+\\|[\\s|:-]*$/.test(line))return;
-    if(/^\\|(.+)\\|$/.test(line)){flush();const cells=line.replace(/^\\||\\|$/g,'').split('|').map(x=>x.trim());blocks.push(<div className="chatTableRow" key={'t'+index}>{cells.map((cell,i)=><span key={i}><ChatInline text={cell}/></span>)}</div>);return;}
-    const bullet=line.match(/^(?:[-*•])\\s+(.+)$/),number=line.match(/^\\d+[.)]\\s+(.+)$/);
-    if(bullet||number){const numbered=!!number;if(list.length&&list[0].numbered!==numbered)flush();list.push({text:(bullet||number)![1],numbered});return;}
+    if(line.startsWith("|")&&line.endsWith("|")){
+      flush();
+      const cells=line.slice(1,-1).split("|").map(x=>x.trim());
+      if(cells.every(x=>x.length===0||Array.from(x).every(ch=>ch==="-"||ch===":"||ch===" ")))return;
+      blocks.push(<div className="chatTableRow" key={"row"+index}>{cells.map((cell,i)=><span key={i}><ChatInline text={cell}/></span>)}</div>);
+      return;
+    }
+    if(line.startsWith("- ")||line.startsWith("* ")||line.startsWith("• ")){list.push(line.slice(2));return;}
     flush();
-    if(/^#{1,3}\\s+/.test(line)){blocks.push(<h4 key={index}><ChatInline text={line.replace(/^#{1,3}\\s+/,'')}/></h4>);return;}
-    if(/^---+$/.test(line))return;
+    if(line.startsWith("# " )||line.startsWith("## ")||line.startsWith("### ")){
+      const heading=line.replace(/^#{1,3} /,"");
+      blocks.push(<h4 key={index}><ChatInline text={heading}/></h4>);
+      return;
+    }
+    if(line==="---")return;
     blocks.push(<p key={index}><ChatInline text={line}/></p>);
   });
   flush();
