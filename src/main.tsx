@@ -44,7 +44,8 @@ function ChatInline({text,products,onProductClick}:{text:string;products:any[];o
           if(close>=0){
             const label=value.slice(next+1,bracket);
             const id=value.slice(after+9,close).trim();
-            const product=products.find(p=>String(p.product_id)===id);
+            const normalize=(s:string)=>s.toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
+            const product=products.find(p=>String(p.product_id)===id)||products.find(p=>normalize(String(p.name||p.title||""))===normalize(label));
             out.push(product?<button type="button" className="chatInlineProductLink" key={"p"+next} onClick={()=>onProductClick(product)}>{render(label,depth+1)} <span aria-hidden="true">↗</span></button>:<strong key={"f"+next}>{render(label,depth+1)}</strong>);
             pos=close+1;continue;
           }
