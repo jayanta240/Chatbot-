@@ -47,9 +47,12 @@ app.get("/api/v1/categories", async (_req, res) => {
   try {
     const database = await getDb();
     if (!database) return res.status(503).json({ error: "database_not_configured" });
-    const data = await database.collection("categories")
-      .find({ tenant_id: tenantId, is_active: { $ne: false } }, { projection: { _id: 0 } })
-      .sort({ name: 1 }).toArray();
+    const data = await database.collection("products").aggregate([
+      { $match: { tenant_id: tenantId, is_active: { $ne: false }, category: { $exists: true, $ne: "" } } },
+      { $group: { _id: "$category", category_id: { $first: "$category_id" }, count: { $sum: 1 } } },
+      { $sort: { _id: 1 } },
+      { $project: { _id: 0, name: "$_id", category: "$_id", category_id: 1, slug: "$category_id", count: 1 } }
+    ]).toArray();
     res.json({ data });
   } catch (error) {
     console.error("categories.list", error);
