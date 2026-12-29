@@ -20,13 +20,38 @@ const specLabel=(key:string)=>key.replaceAll('_',' ');
 const specValue=(value:any)=>Array.isArray(value)?value.join(', '):typeof value==='object'&&value!==null?JSON.stringify(value):String(value??'—');
 
 function ChatInline({text,products,onProductClick}:{text:string;products:any[];onProductClick:(p:any)=>void}) {
-  const parts=text.split("**");
-  return <>{parts.map((part,i)=>{
-    if(i%2===1)return <strong key={i}>{part}</strong>;
-    const open=part.indexOf("[");const marker=part.indexOf("](product:");const close=part.lastIndexOf(")");
-    if(open>=0&&marker>open&&close>marker){const label=part.slice(open+1,marker);const id=part.slice(marker+10,close);const product=products.find(p=>String(p.product_id)===id);return <React.Fragment key={i}>{part.slice(0,open)}{product?<button type="button" className="chatInlineProductLink" onClick={()=>onProductClick(product)}>{label} ↗</button>:<strong>{label}</strong>}{part.slice(close+1)}</React.Fragment>;}
-    return <React.Fragment key={i}>{part}</React.Fragment>;
-  })}</>;
+  const nodes:React.ReactNode[]=[];
+  let cursor=0;
+  while(cursor<text.length){
+    const boldAt=text.indexOf("**",cursor);
+    const linkAt=text.indexOf("[",cursor);
+    let next=text.length;
+    if(boldAt>=0&&boldAt<next)next=boldAt;
+    if(linkAt>=0&&linkAt<next)next=linkAt;
+    if(next>cursor)nodes.push(text.slice(cursor,next));
+    if(next===text.length)break;
+    if(next===boldAt){
+      const close=text.indexOf("**",boldAt+2);
+      if(close>=0){
+        nodes.push(<strong key={"b"+boldAt}><ChatInline text={text.slice(boldAt+2,close)} products={products} onProductClick={onProductClick}/></strong>);
+        cursor=close+2;
+        continue;
+      }
+      nodes.push("**");cursor=boldAt+2;continue;
+    }
+    const marker=text.indexOf("](product:",linkAt+1);
+    const close=marker>=0?text.indexOf(")",marker+10):-1;
+    if(marker>=0&&close>=0){
+      const label=text.slice(linkAt+1,marker);
+      const id=text.slice(marker+10,close).trim();
+      const product=products.find(p=>String(p.product_id)===id);
+      nodes.push(product?<button type="button" className="chatInlineProductLink" key={"p"+linkAt} onClick={()=>onProductClick(product)}>{label} <span aria-hidden="true">↗</span></button>:<strong key={"f"+linkAt}>{label}</strong>);
+      cursor=close+1;
+      continue;
+    }
+    nodes.push("[");cursor=linkAt+1;
+  }
+  return <>{nodes.map((node,i)=><React.Fragment key={i}>{node}</React.Fragment>)}</>;
 }
 function ChatAnswer({content,products,onProductClick}:{content:string;products:any[];onProductClick:(p:any)=>void}) {
   const lines=content.split(String.fromCharCode(10));const blocks:React.ReactNode[]=[];let list:string[]=[];
