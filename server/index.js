@@ -72,7 +72,7 @@ app.get("/api/v1/products", async (req, res) => {
     if (terms.length) {
       const fields = ["name", "brand", "category", "description", "product_id", "sku", "tags", "specifications.processor", "specifications.graphics", "specifications.model_number", "specifications.product_type"];
       for (const term of terms) {
-        const safe = term.replace(/[.*+?^\${}()|[\]\\]/g, "\\$&");
+        const safe = term.replace(/[.*+?^$()|[\]\\]/g, "\\$&");
         const rx = { $regex: safe, $options: "i" };
         clauses.push({ $or: fields.map(field => ({ [field]: rx })) });
       }
