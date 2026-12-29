@@ -67,8 +67,8 @@ app.get("/api/v1/products", async (req, res) => {
   const clauses = [];
   if (req.query.category) {
     const category = String(req.query.category).trim().slice(0, 80);
-    const escapedCategory = category.replace(/[.*+?^$()|[\\]\\\\]/g, "\\\\clauses.push({ $or: [{ category_id: category.toLowerCase() }, { category: { $regex: category, $options: "i" } }] });");
-    clauses.push({ $or: [{ category_id: category.toLowerCase().replace(/\\s+/g, "-") }, { category: { $regex: escapedCategory, $options: "i" } }] });
+    const escapedCategory = category.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    clauses.push({ $or: [{ category_id: category.toLowerCase().replace(/\s+/g, "-") }, { category: { $regex: escapedCategory, $options: "i" } }] });
   }
   if (req.query.q) {
     const q = String(req.query.q).trim().slice(0, 100);
