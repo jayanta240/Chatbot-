@@ -90,6 +90,50 @@ function Store() {
     catch(e){setCartError(e instanceof Error?e.message:'Could not remove item.');}
     finally{setCartBusy(false);}
   }
+
+  async function authSubmit(e:FormEvent<HTMLFormElement>){
+    e.preventDefault();setAuthBusy(true);setAuthMessage("");
+    const payload=Object.fromEntries(new FormData(e.currentTarget).entries());
+    try{
+      const response=await fetch('/api/v1/customers/'+(authMode==='register'?'register':'login'),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+      const result=await response.json();
+      if(!response.ok)throw new Error(result.message||result.error||'Authentication failed');
+      localStorage.setItem('demo_customer_token',result.data.token);
+      setToken(result.data.token);setCustomer(result.data.customer);
+      setShip(v=>({...v,full_name:result.data.customer.name}));
+      setAccountOpen(false);setAuthMessage("");
+    }catch(error){setAuthMessage(error instanceof Error?error.message:'Authentication failed');}
+    finally{setAuthBusy(false);}
+  }
+  async function logout(){
+    try{await fetch('/api/v1/customers/logout',{method:'POST',headers:{Authorization:'Bearer '+token}});}catch{}
+    localStorage.removeItem('demo_customer_token');setToken('');setCustomer(null);setAccountOpen(false);
+  }
+  async function showOrders(){
+    if(!token){setAccountOpen(true);return;}
+    try{const response=await fetch('/api/v1/orders/mine',{headers:{Authorization:'Bearer '+token}}),result=await response.json();if(!response.ok)throw new Error(result.error||'Unable to load orders');setHistory(result.data||[]);setHistoryOpen(true);setAccountOpen(false);}
+    catch(error){setAuthMessage(error instanceof Error?error.message:'Unable to load orders');}
+  }
+  async function submitCheckout(e:FormEvent<HTMLFormElement>){
+    e.preventDefault();setCheckoutBusy(true);setCheckoutMessage("");
+    try{
+      let savedId=addressId;
+      if(token&&saveAddress&&!savedId){
+        const addressResponse=await fetch('/api/v1/customers/addresses',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify(ship)});
+        const addressResult=await addressResponse.json();
+        if(!addressResponse.ok)throw new Error(addressResult.message||addressResult.error||'Address could not be saved');
+        savedId=addressResult.data.address_id;
+      }
+      const idempotencyKey=globalThis.crypto?.randomUUID?.()||('order-'+Date.now()+'-'+Math.random().toString(36).slice(2));
+      const response=await fetch('/api/v1/checkout',{method:'POST',headers:{'Content-Type':'application/json','Idempotency-Key':idempotencyKey,...(token?{Authorization:'Bearer '+token}:{})},body:JSON.stringify({cart_id:cartId,email:ship.email,shipping_address:ship,...(savedId?{address_id:savedId}:{})})});
+      const result=await response.json();
+      if(!response.ok)throw new Error(result.message||result.error||'Order could not be placed');
+      setCartItems([]);setCheckoutOpen(false);setCartOpen(false);setCheckoutMessage("");
+      window.alert('Order placed successfully. Order number: '+result.data.order_id);
+    }catch(error){setCheckoutMessage(error instanceof Error?error.message:'Checkout failed. Please try again.');}
+    finally{setCheckoutBusy(false);}
+  }
+
   return <>
     <nav className="storeNav"><a className="storeBrand" href="/">◈ DemoStore</a><button className="mobileMenu" onClick={()=>setMobileMenu(v=>!v)} aria-label="Toggle navigation"><Menu/></button><div className={'navLinks '+(mobileMenu?'open':'')}><a href="#catalog">Shop</a><a href="#categories">Categories</a><a href="#catalog">Offers</a><button type="button" className="accountLink" onClick={()=>setAccountOpen(true)}>{customer?customer.name:"Sign in"}</button><button type="button" className="cartLink" onClick={()=>setCartOpen(true)}><ShoppingCart size={17}/> Cart <b>{cartCount}</b></button></div></nav>
     <main>
