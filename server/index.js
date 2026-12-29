@@ -37,7 +37,7 @@ app.get("/api/health", async (_req, res) => {
     const database = await getDb();
     if (!database) return res.status(200).json({ status: "ok", database: "not_configured" });
     await database.command({ ping: 1 });
-    return res.json({ status: "ok", database: "connected" });
+    return res.json({ status: "ok", database: "connected", groq: String(process.env.GROQ_API_KEY || "").trim() ? "configured" : "not_configured" });
   } catch {
     return res.status(503).json({ status: "degraded", database: "unavailable" });
   }
@@ -218,7 +218,7 @@ app.get("/api/v1/orders/mine",async(req,res)=>{try{const d=await getDb(),c=d&&aw
 
 app.post("/api/v1/chat/message",async(req,res)=>{
  try{
-  if(!process.env.GROQ_API_KEY)return res.status(503).json({error:"assistant_not_configured"});
+  const groqApiKey=String(process.env.GROQ_API_KEY||"").trim();if(!groqApiKey)return res.status(503).json({error:"assistant_not_configured"});
   const d=await getDb();if(!d)return res.status(503).json({error:"database_not_configured"});
   const message=clean(req.body?.message,2000),sessionId=clean(req.body?.session_id,100)||"chat_"+randomBytes(12).toString("hex");
   if(!message)return res.status(400).json({error:"message_required"});
@@ -232,7 +232,7 @@ app.post("/api/v1/chat/message",async(req,res)=>{
   if(terms.length){const pattern=terms.join("|");products=await d.collection("products").find({tenant_id:tenantId,is_active:{$ne:false},$or:[{name:{$regex:pattern,$options:"i"}},{category:{$regex:pattern,$options:"i"}},{category_id:{$regex:pattern,$options:"i"}},{brand:{$regex:pattern,$options:"i"}},{description:{$regex:pattern,$options:"i"}},{tags:{$in:terms}}]},{projection:{_id:0,product_id:1,name:1,brand:1,category:1,price:1,currency:1,stock_quantity:1,availability:1,description:1,variants:1}}).limit(6).toArray();}
   const catalogue=products.map(p=>({product_id:p.product_id,name:p.name,brand:p.brand,category:p.category,price:p.price,currency:p.currency||"INR",stock_quantity:p.stock_quantity,availability:p.availability,variants:p.variants,description:String(p.description||"").slice(0,260)}));
   const system="You are DemoStore's helpful AI shopping assistant. Be concise, warm, practical, and reply in the language the customer uses. Use ONLY the supplied live catalogue data for product names, prices, stock, availability, variants, and comparisons. Never invent products, prices, discounts, delivery dates, or stock. If a detail is absent, say you cannot confirm it. If no relevant products are supplied, ask a useful clarifying question or suggest searching the catalogue. When listing products, include their exact product_id so the UI can link them. Recommend based on needs and budget; explain trade-offs. Do not claim an order was placed or cart changed. For checkout direct the customer to the cart. Live catalogue data: "+JSON.stringify(catalogue);
-  const groq=await fetch("https://api.groq.com/openai/v1/chat/completions",{method:"POST",headers:{"Authorization":"Bearer "+process.env.GROQ_API_KEY,"Content-Type":"application/json"},body:JSON.stringify({model:process.env.GROQ_MODEL||"llama-3.3-70b-versatile",temperature:0.25,max_tokens:700,messages:[{role:"system",content:system},...history,{role:"user",content:message}]})});
+  const groq=await fetch("https://api.groq.com/openai/v1/chat/completions",{method:"POST",headers:{"Authorization":"Bearer "+groqApiKey,"Content-Type":"application/json"},body:JSON.stringify({model:process.env.GROQ_MODEL||"llama-3.3-70b-versatile",temperature:0.25,max_tokens:700,messages:[{role:"system",content:system},...history,{role:"user",content:message}]})});
   const result=await groq.json();
   if(!groq.ok){console.error("groq.chat",groq.status,result?.error?.message||"request failed");return res.status(502).json({error:"assistant_provider_error"});}
   const answer=String(result.choices?.[0]?.message?.content||"I couldn't prepare a response just now. Please try again."),now=new Date();
