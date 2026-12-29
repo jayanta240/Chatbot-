@@ -20,11 +20,11 @@ const specLabel=(key:string)=>key.replaceAll('_',' ');
 const specValue=(value:any)=>Array.isArray(value)?value.join(', '):typeof value==='object'&&value!==null?JSON.stringify(value):String(value??'—');
 
 function ChatInline({text,products,onProductClick}:{text:string;products:any[];onProductClick:(p:any)=>void}) {
-  const tokens=text.split(/(\\*\\*[^*]+\\*\\*|\\[[^\\]]+\\]\\(product:[^)]+\\))/g);
-  return <>{tokens.map((part,i)=>{
-    if(part.startsWith("**")&&part.endsWith("**"))return <strong key={i}>{part.slice(2,-2)}</strong>;
-    const link=part.match(/^\\[([^\\]]+)\\]\\(product:([^)]+)\\)$/);
-    if(link){const product=products.find(p=>String(p.product_id)===link[2]);return product?<button type="button" className="chatInlineProductLink" key={i} onClick={()=>onProductClick(product)}>{link[1]} ↗</button>:<strong key={i}>{link[1]}</strong>;}
+  const parts=text.split("**");
+  return <>{parts.map((part,i)=>{
+    if(i%2===1)return <strong key={i}>{part}</strong>;
+    const open=part.indexOf("[");const marker=part.indexOf("](product:");const close=part.lastIndexOf(")");
+    if(open>=0&&marker>open&&close>marker){const label=part.slice(open+1,marker);const id=part.slice(marker+10,close);const product=products.find(p=>String(p.product_id)===id);return <React.Fragment key={i}>{part.slice(0,open)}{product?<button type="button" className="chatInlineProductLink" onClick={()=>onProductClick(product)}>{label} ↗</button>:<strong>{label}</strong>}{part.slice(close+1)}</React.Fragment>;}
     return <React.Fragment key={i}>{part}</React.Fragment>;
   })}</>;
 }
