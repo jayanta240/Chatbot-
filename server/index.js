@@ -60,7 +60,7 @@ app.get("/api/v1/categories", async (_req, res) => {
 app.get("/api/v1/products", async (req, res) => {
   const page = Math.max(1, Number.parseInt(req.query.page, 10) || 1);
   const limit = Math.min(60, Math.max(1, Number.parseInt(req.query.limit, 10) || 24));
-  const filter = { tenant_id: tenantId, is_active: { $ne: false }, image_url: { $type: "string", $ne: "" } };
+  const filter = { tenant_id: tenantId, is_active: { $ne: false } };
   const clauses = [];
   if (req.query.category) {
     const category = String(req.query.category).trim().slice(0, 80);
@@ -107,7 +107,7 @@ app.get("/api/v1/products/:productId", async (req, res) => {
     const database = await getDb();
     if (!database) return res.status(503).json({ error: "database_not_configured" });
     const product = await database.collection("products").findOne(
-      { tenant_id: tenantId, product_id: req.params.productId, is_active: { $ne: false }, image_url: { $type: "string", $ne: "" } },
+      { tenant_id: tenantId, product_id: req.params.productId, is_active: { $ne: false } },
       { projection: { _id: 0 } }
     );
     if (!product) return res.status(404).json({ error: "product_not_found" });
