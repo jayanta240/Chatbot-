@@ -67,13 +67,14 @@ app.get("/api/v1/products", async (req, res) => {
   const clauses = [];
   if (req.query.category) {
     const category = String(req.query.category).trim().slice(0, 80);
-    clauses.push({ $or: [{ category_id: category.toLowerCase() }, { category: { $regex: category, $options: "i" } }] });
+    const escapedCategory = category.replace(/[.*+?^$()|[\\]\\\\]/g, "\\\\clauses.push({ $or: [{ category_id: category.toLowerCase() }, { category: { $regex: category, $options: "i" } }] });");
+    clauses.push({ $or: [{ category_id: category.toLowerCase().replace(/\\s+/g, "-") }, { category: { $regex: escapedCategory, $options: "i" } }] });
   }
   if (req.query.q) {
     const q = String(req.query.q).trim().slice(0, 100);
     const terms = q.split(/\s+/).filter(Boolean).slice(0, 8);
     if (terms.length) {
-      const fields = ["name", "brand", "category", "description", "product_id", "sku", "tags", "specifications.processor", "specifications.graphics", "specifications.model_number", "specifications.product_type"];
+      const fields = ["name", "title", "brand", "manufacturer", "model", "category", "category_id", "description", "product_id", "sku", "tags", "specifications.processor", "specifications.graphics", "specifications.model_number", "specifications.product_type", "specifications.ram", "specifications.storage", "specifications.display_size"];
       for (const term of terms) {
         const safe = term.replace(/[.*+?^$()|[\]\\]/g, "\\$&");
         const rx = { $regex: safe, $options: "i" };
@@ -245,7 +246,7 @@ app.post("/api/v1/chat/message",async(req,res)=>{
   const history=prior.reverse().filter(x=>["user","assistant"].includes(x.role)).map(x=>({role:x.role,content:String(x.content||"").slice(0,3000)}));
   const terms=message.toLowerCase().replace(/[^a-z0-9\s-]/g," ").split(/\s+/).filter(x=>x.length>2).slice(0,8);
   let products=[];
-  if(terms.length){const pattern=terms.join("|");products=await d.collection("products").find({tenant_id:tenantId,is_active:{$ne:false},image_url:{$type:"string",$ne:""},$or:[{name:{$regex:pattern,$options:"i"}},{category:{$regex:pattern,$options:"i"}},{category_id:{$regex:pattern,$options:"i"}},{brand:{$regex:pattern,$options:"i"}},{description:{$regex:pattern,$options:"i"}},{tags:{$in:terms}}]},{projection:{_id:0,product_id:1,name:1,brand:1,category:1,price:1,currency:1,stock_quantity:1,availability:1,description:1,variants:1,image_url:1}}).limit(6).toArray();}
+  if(terms.length){const pattern=terms.join("|");products=await d.collection("products").find({tenant_id:tenantId,is_active:{$ne:false},$or:[{name:{$regex:pattern,$options:"i"}},{title:{$regex:pattern,$options:"i"}},{category:{$regex:pattern,$options:"i"}},{category_id:{$regex:pattern,$options:"i"}},{brand:{$regex:pattern,$options:"i"}},{description:{$regex:pattern,$options:"i"}},{tags:{$in:terms}}]},{projection:{_id:0,product_id:1,name:1,brand:1,category:1,price:1,currency:1,stock_quantity:1,availability:1,description:1,variants:1,image_url:1}}).limit(6).toArray();}
   const catalogue=products.map(p=>({product_id:p.product_id,name:p.name,brand:p.brand,category:p.category,price:p.price,currency:p.currency||"INR",stock_quantity:p.stock_quantity,availability:p.availability,image_url:p.image_url,variants:p.variants,description:String(p.description||"").slice(0,260)}));
   const system="You are DemoStore's helpful AI shopping assistant. Be concise, warm, practical, and reply in the language the customer uses. Use ONLY the supplied live catalogue data for product names, prices, stock, availability, variants, and comparisons. Never invent products, prices, discounts, delivery dates, or stock. If a detail is absent, say you cannot confirm it. If no relevant products are supplied, ask a useful clarifying question or suggest searching the catalogue. When listing products, include their exact product_id so the UI can link them. Recommend based on needs and budget; explain trade-offs. Do not claim an order was placed or cart changed. For checkout direct the customer to the cart. Live catalogue data: "+JSON.stringify(catalogue);
   const groq=await fetch("https://api.groq.com/openai/v1/chat/completions",{method:"POST",headers:{"Authorization":"Bearer "+groqApiKey,"Content-Type":"application/json"},body:JSON.stringify({model:process.env.GROQ_MODEL||"openai/gpt-oss-120b",temperature:0.25,max_completion_tokens:700,messages:[{role:"system",content:system},...history,{role:"user",content:message}]})});
