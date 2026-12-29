@@ -19,39 +19,24 @@ const categoryIcon:Record<string,string> = {electronics:'▣', fashion:'✦', ho
 const specLabel=(key:string)=>key.replaceAll('_',' ');
 const specValue=(value:any)=>Array.isArray(value)?value.join(', '):typeof value==='object'&&value!==null?JSON.stringify(value):String(value??'—');
 
-function ChatInline({text}:{text:string}) {
-  const parts=text.split("**");
-  return <>{parts.map((part,i)=>i%2===1?<strong key={i}>{part}</strong>:<React.Fragment key={i}>{part}</React.Fragment>)}</>;
+function ChatInline({text,products,onProductClick}:{text:string;products:any[];onProductClick:(p:any)=>void}) {
+  const tokens=text.split(/(\\*\\*[^*]+\\*\\*|\\[[^\\]]+\\]\\(product:[^)]+\\))/g);
+  return <>{tokens.map((part,i)=>{
+    if(part.startsWith("**")&&part.endsWith("**"))return <strong key={i}>{part.slice(2,-2)}</strong>;
+    const link=part.match(/^\\[([^\\]]+)\\]\\(product:([^)]+)\\)$/);
+    if(link){const product=products.find(p=>String(p.product_id)===link[2]);return product?<button type="button" className="chatInlineProductLink" key={i} onClick={()=>onProductClick(product)}>{link[1]} ↗</button>:<strong key={i}>{link[1]}</strong>;}
+    return <React.Fragment key={i}>{part}</React.Fragment>;
+  })}</>;
 }
-function ChatAnswer({content}:{content:string}) {
-  const lines=content.split(String.fromCharCode(10));
-  const blocks:React.ReactNode[]=[];
-  let list:string[]=[];
-  const flush=()=>{if(list.length){blocks.push(<ul key={"list"+blocks.length}>{list.map((item,i)=><li key={i}><ChatInline text={item}/></li>)}</ul>);list=[];}};
-  lines.forEach((raw,index)=>{
-    const line=raw.trim();
-    if(!line){flush();return;}
-    if(line.startsWith("|")&&line.endsWith("|")){
-      flush();
-      const cells=line.slice(1,-1).split("|").map(x=>x.trim());
-      if(cells.every(x=>x.length===0||Array.from(x).every(ch=>ch==="-"||ch===":"||ch===" ")))return;
-      blocks.push(<div className="chatTableRow" key={"row"+index}>{cells.map((cell,i)=><span key={i}><ChatInline text={cell}/></span>)}</div>);
-      return;
-    }
+function ChatAnswer({content,products,onProductClick}:{content:string;products:any[];onProductClick:(p:any)=>void}) {
+  const lines=content.split(String.fromCharCode(10));const blocks:React.ReactNode[]=[];let list:string[]=[];
+  const flush=()=>{if(list.length){blocks.push(<ul key={"list"+blocks.length}>{list.map((item,i)=><li key={i}><ChatInline text={item} products={products} onProductClick={onProductClick}/></li>)}</ul>);list=[];}};
+  lines.forEach((raw,index)=>{const line=raw.trim();if(!line){flush();return;}
     if(line.startsWith("- ")||line.startsWith("* ")||line.startsWith("• ")){list.push(line.slice(2));return;}
-    flush();
-    if(line.startsWith("# " )||line.startsWith("## ")||line.startsWith("### ")){
-      const heading=line.replace(/^#{1,3} /,"");
-      blocks.push(<h4 key={index}><ChatInline text={heading}/></h4>);
-      return;
-    }
-    if(line==="---")return;
-    blocks.push(<p key={index}><ChatInline text={line}/></p>);
-  });
-  flush();
-  return <div className="chatAnswer">{blocks}</div>;
+    flush();if(line.startsWith("# ")||line.startsWith("## ")||line.startsWith("### ")){blocks.push(<h4 key={index}><ChatInline text={line.replace(/^#{1,3} /,"")} products={products} onProductClick={onProductClick}/></h4>);return;}
+    if(line==="---")return;blocks.push(<p key={index}><ChatInline text={line} products={products} onProductClick={onProductClick}/></p>);
+  });flush();return <div className="chatAnswer">{blocks}</div>;
 }
-
 function Store() {
   const [products,setProducts]=useState<Product[]>([]);
   const [total,setTotal]=useState(0);
@@ -197,7 +182,7 @@ function Store() {
     {historyOpen&&<div className="modalBackdrop" onClick={()=>setHistoryOpen(false)}><section className="productModal" onClick={e=>e.stopPropagation()}><button className="modalClose" onClick={()=>setHistoryOpen(false)}><X/></button><h2>My orders</h2>{history.length?history.map(o=><div className="historyOrder" key={o.order_id}><b>{o.order_id}</b><span>{o.status} · {money(o.total)}</span><small>{new Date(o.created_at).toLocaleString()}</small></div>):<p>No orders yet.</p>}</section></div>}
 
     <div className="chatLauncher"><button type="button" onClick={()=>setChatOpen(v=>!v)} aria-label={chatOpen?'Close shopping assistant':'Open shopping assistant'}>{chatOpen?'Close':'Chat'}</button></div>
-    {chatOpen&&<section className="chatPanel" aria-label="AI shopping assistant"><header className="chatHeader"><div><b>Shopping assistant</b><small>Powered by AI · Live store catalogue</small></div><button type="button" onClick={()=>setChatOpen(false)} aria-label="Close chat"><X size={18}/></button></header><div className="chatThread">{chatMessages.map((m,i)=><div key={i} className={'chatBubble '+m.role}><ChatAnswer content={m.content}/>{m.products?.length>0&&<div className="chatProducts">{m.products.slice(0,4).map(p=><button type="button" key={p.product_id} onClick={()=>{setChatOpen(false);setSearch(p.name);setQuery(p.name);setCategory('');setPage(1);}}><b>{p.name}</b><span>{money(p.price,p.currency)} · {(p.stock_quantity||0)>0?String(p.stock_quantity)+' in stock':'Out of stock'}</span></button>)}</div>}</div>)}{chatBusy&&<div className="chatBubble assistant">Checking the catalogue…</div>}</div>{chatError&&<p className="chatError">{chatError}</p>}<form className="chatComposer" onSubmit={sendChat}><input value={chatInput} onChange={e=>setChatInput(e.target.value)} placeholder="Ask about products, prices or stock…" aria-label="Message shopping assistant"/><button type="submit" disabled={chatBusy||!chatInput.trim()}>Send</button></form></section>}
+    {chatOpen&&<section className="chatPanel" aria-label="AI shopping assistant"><header className="chatHeader"><div><b>Shopping assistant</b><small>Powered by AI · Live store catalogue</small></div><button type="button" onClick={()=>setChatOpen(false)} aria-label="Close chat"><X size={18}/></button></header><div className="chatThread">{chatMessages.map((m,i)=><div key={i} className={'chatBubble '+m.role}><ChatAnswer content={m.content} products={m.products||[]} onProductClick={p=>{setChatOpen(false);setSelected(p);}}/>{m.products?.length>0&&<div className="chatProducts">{m.products.slice(0,4).map(p=><button type="button" key={p.product_id} onClick={()=>{setChatOpen(false);setSearch(p.name);setQuery(p.name);setCategory('');setPage(1);}}><b>{p.name}</b><span>{money(p.price,p.currency)} · {(p.stock_quantity||0)>0?String(p.stock_quantity)+' in stock':'Out of stock'}</span></button>)}</div>}</div>)}{chatBusy&&<div className="chatBubble assistant">Checking the catalogue…</div>}</div>{chatError&&<p className="chatError">{chatError}</p>}<form className="chatComposer" onSubmit={sendChat}><input value={chatInput} onChange={e=>setChatInput(e.target.value)} placeholder="Ask about products, prices or stock…" aria-label="Message shopping assistant"/><button type="submit" disabled={chatBusy||!chatInput.trim()}>Send</button></form></section>}
     <footer><a href="/">DemoStore</a><a href="/admin">Admin dashboard <ArrowRight size={14}/></a><a href="/api/health">API status</a></footer>
   </>;
 }
