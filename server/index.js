@@ -61,11 +61,24 @@ app.get("/api/v1/products", async (req, res) => {
   const page = Math.max(1, Number.parseInt(req.query.page, 10) || 1);
   const limit = Math.min(60, Math.max(1, Number.parseInt(req.query.limit, 10) || 24));
   const filter = { tenant_id: tenantId, is_active: { $ne: false } };
-  if (req.query.category) filter.category_id = String(req.query.category);
+  const clauses = [];
+  if (req.query.category) {
+    const category = String(req.query.category).trim().slice(0, 80);
+    clauses.push({ $or: [{ category_id: category.toLowerCase() }, { category: { $regex: category, $options: "i" } }] });
+  }
+  if (req.query.q) {
+    const q = String(req.query.q).trim().slice(0, 100);
+    if (q) {
+      const safe = q.replace(/[.*+?^$()|[\]\\]/g, "\\  if (req.query.category) filter.category_id = String(req.query.category);
   if (req.query.q) {
     const q = String(req.query.q).trim().slice(0, 100);
     if (q) filter.$text = { $search: q };
+  }");
+      const rx = { $regex: safe, $options: "i" };
+      clauses.push({ $or: [{ name: rx }, { brand: rx }, { category: rx }, { description: rx }, { product_id: rx }, { sku: rx }, { tags: rx }, { "specifications.processor": rx }, { "specifications.graphics": rx }, { "specifications.model_number": rx }, { "specifications.product_type": rx }] });
+    }
   }
+  if (clauses.length) filter.$and = clauses;
   if (req.query.minPrice || req.query.maxPrice) {
     filter.price = {};
     if (Number.isFinite(Number(req.query.minPrice))) filter.price.$gte = Number(req.query.minPrice);
