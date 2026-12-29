@@ -54,6 +54,11 @@ function Store() {
   const limit=24;
 
   useEffect(()=>{
+    const timer=window.setTimeout(()=>{setPage(1);setSearch(query.trim());},300);
+    return()=>window.clearTimeout(timer);
+  },[query]);
+
+  useEffect(()=>{
     const controller=new AbortController();
     async function load(){
       setLoading(true);setError('');
