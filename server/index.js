@@ -122,6 +122,82 @@ app.get("/api/v1/cart/:cartId", async (req, res) => {
   }
 });
 
+app.post("/api/v1/cart/:cartId/items", async (req, res) => {
+  try {
+    const database = await getDb();
+    if (!database) return res.status(503).json({ error: "database_not_configured" });
+    const productId = String(req.body?.product_id || "");
+    const quantity = Math.max(1, Math.min(99, Number.parseInt(req.body?.quantity, 10) || 1));
+    const product = await database.collection("products").findOne(
+      { tenant_id: tenantId, product_id: productId, is_active: { $ne: false } },
+      { projection: { _id: 0, product_id: 1, name: 1, price: 1, currency: 1, stock_quantity: 1, image_url: 1, category: 1 } }
+    );
+    if (!product) return res.status(404).json({ error: "product_not_found" });
+    const cartCollection = database.collection("carts");
+    const cartId = req.params.cartId;
+    const existing = await cartCollection.findOne({ tenant_id: tenantId, cart_id: cartId });
+    const current = existing?.items?.find(item => item.product_id === productId)?.quantity || 0;
+    if (current + quantity > product.stock_quantity) return res.status(409).json({ error: "insufficient_stock", available: product.stock_quantity });
+    await cartCollection.updateOne(
+      { tenant_id: tenantId, cart_id: cartId },
+      { $setOnInsert: { tenant_id: tenantId, cart_id: cartId, created_at: new Date() }, $set: { updated_at: new Date() },
+        $inc: { "items.$[item].quantity": quantity } },
+      { arrayFilters: [{ "item.product_id": productId }], upsert: false }
+    );
+    if (!existing) {
+      await cartCollection.updateOne({ tenant_id: tenantId, cart_id: cartId },
+        { $setOnInsert: { tenant_id: tenantId, cart_id: cartId, items: [], created_at: new Date() }, $set: { updated_at: new Date() } }, { upsert: true });
+    }
+    const refreshed = await cartCollection.findOne({ tenant_id: tenantId, cart_id: cartId });
+    if (!refreshed?.items?.some(item => item.product_id === productId)) {
+      await cartCollection.updateOne({ tenant_id: tenantId, cart_id: cartId }, { $push: { items: { ...product, quantity } }, $set: { updated_at: new Date() } });
+    }
+    const data = await cartCollection.findOne({ tenant_id: tenantId, cart_id: cartId }, { projection: { _id: 0 } });
+    res.json({ data });
+  } catch (error) {
+    console.error("cart.add", error);
+    res.status(500).json({ error: "cart_update_failed" });
+  }
+});
+
+app.patch("/api/v1/cart/:cartId/items/:productId", async (req, res) => {
+  try {
+    const database = await getDb();
+    if (!database) return res.status(503).json({ error: "database_not_configured" });
+    const quantity = Number.parseInt(req.body?.quantity, 10);
+    if (!Number.isInteger(quantity) || quantity < 1 || quantity > 99) return res.status(400).json({ error: "invalid_quantity" });
+    const product = await database.collection("products").findOne({ tenant_id: tenantId, product_id: req.params.productId, is_active: { $ne: false } });
+    if (!product) return res.status(404).json({ error: "product_not_found" });
+    if (quantity > product.stock_quantity) return res.status(409).json({ error: "insufficient_stock", available: product.stock_quantity });
+    const result = await database.collection("carts").updateOne(
+      { tenant_id: tenantId, cart_id: req.params.cartId, "items.product_id": req.params.productId },
+      { $set: { "items.$.quantity": quantity, "items.$.price": product.price, updated_at: new Date() } }
+    );
+    if (!result.matchedCount) return res.status(404).json({ error: "cart_item_not_found" });
+    const data = await database.collection("carts").findOne({ tenant_id: tenantId, cart_id: req.params.cartId }, { projection: { _id: 0 } });
+    res.json({ data });
+  } catch (error) {
+    console.error("cart.quantity", error);
+    res.status(500).json({ error: "cart_update_failed" });
+  }
+});
+
+app.delete("/api/v1/cart/:cartId/items/:productId", async (req, res) => {
+  try {
+    const database = await getDb();
+    if (!database) return res.status(503).json({ error: "database_not_configured" });
+    await database.collection("carts").updateOne(
+      { tenant_id: tenantId, cart_id: req.params.cartId },
+      { $pull: { items: { product_id: req.params.productId } }, $set: { updated_at: new Date() } }
+    );
+    const data = await database.collection("carts").findOne({ tenant_id: tenantId, cart_id: req.params.cartId }, { projection: { _id: 0 } });
+    res.json({ data: data || { cart_id: req.params.cartId, items: [] } });
+  } catch (error) {
+    console.error("cart.remove", error);
+    res.status(500).json({ error: "cart_update_failed" });
+  }
+});
+
 app.use(express.static(path.join(root, "dist"), { index: false, maxAge: "1h" }));
 app.get("*", (req, res, next) => {
   if (req.path.startsWith("/api/")) return next();
