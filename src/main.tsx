@@ -20,48 +20,65 @@ const specLabel=(key:string)=>key.replaceAll('_',' ');
 const specValue=(value:any)=>Array.isArray(value)?value.join(', '):typeof value==='object'&&value!==null?JSON.stringify(value):String(value??'—');
 
 function ChatInline({text,products,onProductClick}:{text:string;products:any[];onProductClick:(p:any)=>void}) {
-  const nodes:React.ReactNode[]=[];
-  let cursor=0;
-  while(cursor<text.length){
-    const boldAt=text.indexOf("**",cursor);
-    const linkAt=text.indexOf("[",cursor);
-    let next=text.length;
-    if(boldAt>=0&&boldAt<next)next=boldAt;
-    if(linkAt>=0&&linkAt<next)next=linkAt;
-    if(next>cursor)nodes.push(text.slice(cursor,next));
-    if(next===text.length)break;
-    if(next===boldAt){
-      const close=text.indexOf("**",boldAt+2);
-      if(close>=0){
-        nodes.push(<strong key={"b"+boldAt}><ChatInline text={text.slice(boldAt+2,close)} products={products} onProductClick={onProductClick}/></strong>);
-        cursor=close+2;
-        continue;
+  const render=(value:string,depth=0):React.ReactNode[]=>{
+    if(depth>5)return [value.replace(/\*\*/g,"").replace(/\*/g,"")];
+    const out:React.ReactNode[]=[];let pos=0;
+    while(pos<value.length){
+      const open=value.indexOf("[",pos);
+      const bold=value.indexOf("**",pos);
+      let next=value.length;let kind="";
+      if(open>=0&&open<next){next=open;kind="link";}
+      if(bold>=0&&bold<next){next=bold;kind="bold";}
+      if(next>pos)out.push(value.slice(pos,next));
+      if(next===value.length)break;
+      if(kind==="bold"){
+        const close=value.indexOf("**",next+2);
+        if(close>=0){out.push(<strong key={"b"+next}>{render(value.slice(next+2,close),depth+1)}</strong>);pos=close+2;continue;}
+        out.push("**");pos=next+2;continue;
       }
-      nodes.push("**");cursor=boldAt+2;continue;
+      const bracket=value.indexOf("]",next+1);
+      if(bracket>=0){
+        let after=bracket+1;while(after<value.length&&/\s/.test(value[after]))after++;
+        if(value.slice(after,after+9)==="(product:"){
+          const close=value.indexOf(")",after+9);
+          if(close>=0){
+            const label=value.slice(next+1,bracket);
+            const id=value.slice(after+9,close).trim();
+            const product=products.find(p=>String(p.product_id)===id);
+            out.push(product?<button type="button" className="chatInlineProductLink" key={"p"+next} onClick={()=>onProductClick(product)}>{render(label,depth+1)} <span aria-hidden="true">↗</span></button>:<strong key={"f"+next}>{render(label,depth+1)}</strong>);
+            pos=close+1;continue;
+          }
+        }
+      }
+      out.push("[");pos=next+1;
     }
-    const marker=text.indexOf("](product:",linkAt+1);
-    const close=marker>=0?text.indexOf(")",marker+10):-1;
-    if(marker>=0&&close>=0){
-      const label=text.slice(linkAt+1,marker);
-      const id=text.slice(marker+10,close).trim();
-      const product=products.find(p=>String(p.product_id)===id);
-      nodes.push(product?<button type="button" className="chatInlineProductLink" key={"p"+linkAt} onClick={()=>onProductClick(product)}>{label} <span aria-hidden="true">↗</span></button>:<strong key={"f"+linkAt}>{label}</strong>);
-      cursor=close+1;
-      continue;
-    }
-    nodes.push("[");cursor=linkAt+1;
-  }
-  return <>{nodes.map((node,i)=><React.Fragment key={i}>{node}</React.Fragment>)}</>;
+    return out;
+  };
+  return <>{render(text).map((node,i)=><React.Fragment key={i}>{node}</React.Fragment>)}</>;
 }
 function ChatAnswer({content,products,onProductClick}:{content:string;products:any[];onProductClick:(p:any)=>void}) {
-  const lines=content.split(String.fromCharCode(10));const blocks:React.ReactNode[]=[];let list:string[]=[];
-  const flush=()=>{if(list.length){blocks.push(<ul key={"list"+blocks.length}>{list.map((item,i)=><li key={i}><ChatInline text={item} products={products} onProductClick={onProductClick}/></li>)}</ul>);list=[];}};
-  lines.forEach((raw,index)=>{const line=raw.trim();if(!line){flush();return;}
-    if(line.startsWith("- ")||line.startsWith("* ")||line.startsWith("• ")){list.push(line.slice(2));return;}
-    flush();if(line.startsWith("# ")||line.startsWith("## ")||line.startsWith("### ")){blocks.push(<h4 key={index}><ChatInline text={line.replace(/^#{1,3} /,"")} products={products} onProductClick={onProductClick}/></h4>);return;}
-    if(line==="---")return;blocks.push(<p key={index}><ChatInline text={line} products={products} onProductClick={onProductClick}/></p>);
-  });flush();return <div className="chatAnswer">{blocks}</div>;
+  const lines=content.replace(/\r/g,"").split("\n");
+  const blocks:React.ReactNode[]=[];let list:string[]=[];
+  const inline=(value:string)=><ChatInline text={value} products={products} onProductClick={onProductClick}/>;
+  const flush=()=>{if(list.length){blocks.push(<ul key={"list"+blocks.length}>{list.map((item,i)=><li key={i}>{inline(item)}</li>)}</ul>);list=[];}};
+  lines.forEach((raw,index)=>{
+    const line=raw.trim();
+    if(!line){flush();return;}
+    let headingLevel=0;while(headingLevel<line.length&&line[headingLevel]==="#")headingLevel++;
+    if(headingLevel>0&&line[headingLevel]===" "){
+      flush();blocks.push(<h4 key={index}>{inline(line.slice(headingLevel+1).trim())}</h4>);return;
+    }
+    if(line==="---"||line==="***"){flush();return;}
+    if(line.startsWith("- ")||line.startsWith("* ")||line.startsWith("• ")){
+      list.push(line.slice(2).trim());return;
+    }
+    flush();
+    blocks.push(<p key={index}>{inline(line)}</p>);
+  });
+  flush();
+  return <div className="chatAnswer">{blocks}</div>;
 }
+
 function Store() {
   const [products,setProducts]=useState<Product[]>([]);
   const [total,setTotal]=useState(0);
