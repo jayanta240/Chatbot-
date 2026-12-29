@@ -69,11 +69,7 @@ app.get("/api/v1/products", async (req, res) => {
   if (req.query.q) {
     const q = String(req.query.q).trim().slice(0, 100);
     if (q) {
-      const safe = q.replace(/[.*+?^$()|[\]\\]/g, "\\  if (req.query.category) filter.category_id = String(req.query.category);
-  if (req.query.q) {
-    const q = String(req.query.q).trim().slice(0, 100);
-    if (q) filter.$text = { $search: q };
-  }");
+      const safe = q.replace(/[.*+?^$()|[\]\\]/g, "\\$&");
       const rx = { $regex: safe, $options: "i" };
       clauses.push({ $or: [{ name: rx }, { brand: rx }, { category: rx }, { description: rx }, { product_id: rx }, { sku: rx }, { tags: rx }, { "specifications.processor": rx }, { "specifications.graphics": rx }, { "specifications.model_number": rx }, { "specifications.product_type": rx }] });
     }
