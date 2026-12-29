@@ -68,10 +68,14 @@ app.get("/api/v1/products", async (req, res) => {
   }
   if (req.query.q) {
     const q = String(req.query.q).trim().slice(0, 100);
-    if (q) {
-      const safe = q.replace(/[.*+?^$()|[\]\\]/g, "\\$&");
-      const rx = { $regex: safe, $options: "i" };
-      clauses.push({ $or: [{ name: rx }, { brand: rx }, { category: rx }, { description: rx }, { product_id: rx }, { sku: rx }, { tags: rx }, { "specifications.processor": rx }, { "specifications.graphics": rx }, { "specifications.model_number": rx }, { "specifications.product_type": rx }] });
+    const terms = q.split(/\s+/).filter(Boolean).slice(0, 8);
+    if (terms.length) {
+      const fields = ["name", "brand", "category", "description", "product_id", "sku", "tags", "specifications.processor", "specifications.graphics", "specifications.model_number", "specifications.product_type"];
+      for (const term of terms) {
+        const safe = term.replace(/[.*+?^\${}()|[\]\\]/g, "\\$&");
+        const rx = { $regex: safe, $options: "i" };
+        clauses.push({ $or: fields.map(field => ({ [field]: rx })) });
+      }
     }
   }
   if (clauses.length) filter.$and = clauses;
