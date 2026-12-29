@@ -19,6 +19,30 @@ const categoryIcon:Record<string,string> = {electronics:'▣', fashion:'✦', ho
 const specLabel=(key:string)=>key.replaceAll('_',' ');
 const specValue=(value:any)=>Array.isArray(value)?value.join(', '):typeof value==='object'&&value!==null?JSON.stringify(value):String(value??'—');
 
+function ChatInline({text}:{text:string}) {
+  return <>{text.split(/(\\*\\*[^*]+\\*\\*)/g).map((part,i)=>part.startsWith('**')&&part.endsWith('**')?<strong key={i}>{part.slice(2,-2)}</strong>:<React.Fragment key={i}>{part}</React.Fragment>)}</>;
+}
+function ChatAnswer({content}:{content:string}) {
+  const lines=content.replace(/\\r\\n/g,'\\n').split('\\n');
+  const blocks:React.ReactNode[]=[];
+  let list:{text:string;numbered:boolean}[]=[];
+  const flush=()=>{if(!list.length)return;const numbered=list[0].numbered;const items=list;blocks.push(numbered?<ol key={'ol'+blocks.length}>{items.map((x,i)=><li key={i}><ChatInline text={x.text}/></li>)}</ol>:<ul key={'ul'+blocks.length}>{items.map((x,i)=><li key={i}><ChatInline text={x.text}/></li>)}</ul>);list=[];};
+  lines.forEach((raw,index)=>{
+    const line=raw.trim();
+    if(!line){flush();return;}
+    if(/^\\|?[\\s:-]+\\|[\\s|:-]*$/.test(line))return;
+    if(/^\\|(.+)\\|$/.test(line)){flush();const cells=line.replace(/^\\||\\|$/g,'').split('|').map(x=>x.trim());blocks.push(<div className="chatTableRow" key={'t'+index}>{cells.map((cell,i)=><span key={i}><ChatInline text={cell}/></span>)}</div>);return;}
+    const bullet=line.match(/^(?:[-*•])\\s+(.+)$/),number=line.match(/^\\d+[.)]\\s+(.+)$/);
+    if(bullet||number){const numbered=!!number;if(list.length&&list[0].numbered!==numbered)flush();list.push({text:(bullet||number)![1],numbered});return;}
+    flush();
+    if(/^#{1,3}\\s+/.test(line)){blocks.push(<h4 key={index}><ChatInline text={line.replace(/^#{1,3}\\s+/,'')}/></h4>);return;}
+    if(/^---+$/.test(line))return;
+    blocks.push(<p key={index}><ChatInline text={line}/></p>);
+  });
+  flush();
+  return <div className="chatAnswer">{blocks}</div>;
+}
+
 function Store() {
   const [products,setProducts]=useState<Product[]>([]);
   const [total,setTotal]=useState(0);
@@ -164,7 +188,7 @@ function Store() {
     {historyOpen&&<div className="modalBackdrop" onClick={()=>setHistoryOpen(false)}><section className="productModal" onClick={e=>e.stopPropagation()}><button className="modalClose" onClick={()=>setHistoryOpen(false)}><X/></button><h2>My orders</h2>{history.length?history.map(o=><div className="historyOrder" key={o.order_id}><b>{o.order_id}</b><span>{o.status} · {money(o.total)}</span><small>{new Date(o.created_at).toLocaleString()}</small></div>):<p>No orders yet.</p>}</section></div>}
 
     <div className="chatLauncher"><button type="button" onClick={()=>setChatOpen(v=>!v)} aria-label={chatOpen?'Close shopping assistant':'Open shopping assistant'}>{chatOpen?'Close':'Chat'}</button></div>
-    {chatOpen&&<section className="chatPanel" aria-label="AI shopping assistant"><header className="chatHeader"><div><b>Shopping assistant</b><small>Powered by AI · Live store catalogue</small></div><button type="button" onClick={()=>setChatOpen(false)} aria-label="Close chat"><X size={18}/></button></header><div className="chatThread">{chatMessages.map((m,i)=><div key={i} className={'chatBubble '+m.role}><p>{m.content}</p>{m.products?.length>0&&<div className="chatProducts">{m.products.slice(0,4).map(p=><button type="button" key={p.product_id} onClick={()=>{setChatOpen(false);setSearch(p.name);setQuery(p.name);setCategory('');setPage(1);}}><b>{p.name}</b><span>{money(p.price,p.currency)} · {(p.stock_quantity||0)>0?String(p.stock_quantity)+' in stock':'Out of stock'}</span></button>)}</div>}</div>)}{chatBusy&&<div className="chatBubble assistant">Checking the catalogue…</div>}</div>{chatError&&<p className="chatError">{chatError}</p>}<form className="chatComposer" onSubmit={sendChat}><input value={chatInput} onChange={e=>setChatInput(e.target.value)} placeholder="Ask about products, prices or stock…" aria-label="Message shopping assistant"/><button type="submit" disabled={chatBusy||!chatInput.trim()}>Send</button></form></section>}
+    {chatOpen&&<section className="chatPanel" aria-label="AI shopping assistant"><header className="chatHeader"><div><b>Shopping assistant</b><small>Powered by AI · Live store catalogue</small></div><button type="button" onClick={()=>setChatOpen(false)} aria-label="Close chat"><X size={18}/></button></header><div className="chatThread">{chatMessages.map((m,i)=><div key={i} className={'chatBubble '+m.role}><ChatAnswer content={m.content}/>{m.products?.length>0&&<div className="chatProducts">{m.products.slice(0,4).map(p=><button type="button" key={p.product_id} onClick={()=>{setChatOpen(false);setSearch(p.name);setQuery(p.name);setCategory('');setPage(1);}}><b>{p.name}</b><span>{money(p.price,p.currency)} · {(p.stock_quantity||0)>0?String(p.stock_quantity)+' in stock':'Out of stock'}</span></button>)}</div>}</div>)}{chatBusy&&<div className="chatBubble assistant">Checking the catalogue…</div>}</div>{chatError&&<p className="chatError">{chatError}</p>}<form className="chatComposer" onSubmit={sendChat}><input value={chatInput} onChange={e=>setChatInput(e.target.value)} placeholder="Ask about products, prices or stock…" aria-label="Message shopping assistant"/><button type="submit" disabled={chatBusy||!chatInput.trim()}>Send</button></form></section>}
     <footer><a href="/">DemoStore</a><a href="/admin">Admin dashboard <ArrowRight size={14}/></a><a href="/api/health">API status</a></footer>
   </>;
 }
