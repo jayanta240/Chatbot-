@@ -250,52 +250,56 @@ app.post("/api/v1/chat/message",async(req,res)=>{
   if(!conversation){const now=new Date();conversation={tenant_id:tenantId,session_id:sessionId,customer_id:customer?.customer_id||null,channel:"storefront",title:message.slice(0,72),created_at:now,updated_at:now,last_message_at:now,message_count:0};await conversations.insertOne(conversation);}
   const prior=await messages.find({tenant_id:tenantId,session_id:sessionId},{projection:{_id:0,role:1,content:1}}).sort({created_at:-1}).limit(16).toArray();
   const history=prior.reverse().filter(x=>["user","assistant"].includes(x.role)).map(x=>({role:x.role,content:String(x.content||"").slice(0,3000)}));
-  // Classify the request before searching. Use the latest turn for new constraints,
-  // and conversation history only to resolve clear follow-ups.
+  // Classify the latest request first. Only inherit a category from history for a clear follow-up.
   const recentUserContext=history.filter(x=>x.role==="user").slice(-4).map(x=>x.content).join(" ");
-  const searchText=(recentUserContext+" "+message).toLowerCase();
-  const productIntent=/\b(buy|purchase|product|products|recommend|recommendation|suggest|show|find|search|looking for|need|want|laptop|notebook|phone|mobile|smartphone|tablet|ipad|headphone|earbud|earphone|tv|television|monitor|desktop|computer|refrigerator|fridge|washing machine|air conditioner|camera|watch|keyboard|mouse|printer|printers|printing)\b/i.test(message)||(/\b(cheaper|more expensive|compare|same|that one|those|under|below|within|budget|price|show me|other options)\b/i.test(message)&&/\b(laptop|notebook|phone|mobile|smartphone|tablet|ipad|headphone|earbud|earphone|tv|television|monitor|desktop|computer|refrigerator|fridge|washing machine|air conditioner|camera|watch|keyboard|mouse)\b/i.test(recentUserContext));
+  const followUpIntent=/\b(it|that|those|these|same|cheaper|more expensive|compare|another|other options|show more|under|below|within|budget|price)\b/i.test(message);
   const categoryMap=[
-    ["laptop",/\b(laptop|laptops|notebook|notebooks)\b/i,["laptop","notebook"]],
-    ["mobile",/\b(phone|phones|mobile|mobiles|smartphone|smartphones)\b/i,["mobile","phone","smartphone"]],
-    ["tablet",/\b(tablet|tablets|ipad)\b/i,["tablet","ipad"]],
-    ["audio",/\b(headphone|headphones|earbuds|earphones|speaker|speakers)\b/i,["headphone","earbud","earphone","speaker"]],
-    ["television",/\b(tv|television|smart tv)\b/i,["tv","television"]],
-    ["desktop",/\b(desktop|pc|computer)\b/i,["desktop","computer","pc"]],
-    ["refrigerator",/\b(refrigerator|fridge)\b/i,["refrigerator","fridge"]],
-    ["air conditioner",/\b(ac|air conditioner|air conditioning)\b/i,["air conditioner","ac"]],
-    ["appliance",/\b(washing machine|microwave|mixer|blender|appliance)\b/i,["washing machine","microwave","mixer","blender","appliance"]],
-    ["printer",/\b(printer|printers|printing)\b/i,["printer","printers"]]
+    {key:"monitor",rx:/\b(monitors?|computer displays?|gaming displays?|led displays?|lcd displays?|pc screens?)\b/i,terms:["monitor","monitors","display","screen"],filter:/\b(monitor|display|computer screen|pc screen)\b/i},
+    {key:"printer",rx:/\b(printers?|printing)\b/i,terms:["printer","printers"],filter:/\bprinter\b/i},
+    {key:"laptop",rx:/\b(laptops?|notebooks?)\b/i,terms:["laptop","notebook"],filter:/\b(laptop|notebook)\b/i},
+    {key:"mobile",rx:/\b(phones?|mobiles?|smartphones?)\b/i,terms:["mobile","phone","smartphone"],filter:/\b(mobile|phone|smartphone)\b/i},
+    {key:"tablet",rx:/\b(tablets?|ipads?)\b/i,terms:["tablet","ipad"],filter:/\b(tablet|ipad)\b/i},
+    {key:"audio",rx:/\b(headphones?|earbuds?|earphones?|speakers?)\b/i,terms:["headphone","earbud","earphone","speaker"],filter:/\b(headphone|earbud|earphone|speaker)\b/i},
+    {key:"television",rx:/\b(tvs?|televisions?|smart tvs?)\b/i,terms:["tv","television"],filter:/\b(tv|television)\b/i},
+    {key:"desktop",rx:/\b(desktops?|pcs?|computers?)\b/i,terms:["desktop","computer","pc"],filter:/\b(desktop|computer|pc)\b/i},
+    {key:"refrigerator",rx:/\b(refrigerators?|fridges?)\b/i,terms:["refrigerator","fridge"],filter:/\b(refrigerator|fridge)\b/i},
+    {key:"air conditioner",rx:/\b(air conditioners?|air conditioning|acs)\b/i,terms:["air conditioner","ac"],filter:/\b(air conditioner|ac)\b/i},
+    {key:"appliance",rx:/\b(washing machines?|microwaves?|mixers?|blenders?|appliances?)\b/i,terms:["washing machine","microwave","mixer","blender","appliance"],filter:/\b(washing machine|microwave|mixer|blender|appliance)\b/i}
   ];
-  const categoryMatch=categoryMap.find(([,rx])=>rx.test(searchText));
+  const explicitCategory=categoryMap.find(item=>item.rx.test(message));
+  const inheritedCategory=!explicitCategory&&followUpIntent?categoryMap.find(item=>item.rx.test(recentUserContext)):null;
+  const categoryMatch=explicitCategory||inheritedCategory||null;
   const categoryDiscoveryIntent=/\b(categories|category|what do you sell|what products|catalogue|catalog|product range)\b/i.test(message);
+  const productIntent=Boolean(categoryMatch)||/\b(buy|purchase|product|products|recommend|recommendation|suggest|show|find|search|looking for|need|want)\b/i.test(message);
   let categoryContext=[];
   if(categoryDiscoveryIntent){
     try{categoryContext=await d.collection("products").aggregate([
       {$match:{tenant_id:tenantId,is_active:{$ne:false},category:{$exists:true,$ne:""}}},
-      {$group:{_id:"$category",count:{$sum:1}}},
-      {$sort:{_id:1}},
-      {$limit:40},
+      {$group:{_id:"$category",count:{$sum:1}}},{$sort:{_id:1}},{$limit:40},
       {$project:{_id:0,name:"$_id",count:1}}
-    ]).toArray();}catch{}
+    ]).toArray();}catch(error){console.error("chat.category_discovery",error);}
   }
-  const stopWords=new Set(["best","good","top","show","find","search","recommend","recommendation","suggest","me","some","any","the","a","an","for","of","in","on","with","and","or","please","under","below","less","than","upto","up","to","maximum","max","budget","price","cost","within","around","rupees","rupee","rs","inr","₹","buy","purchase","product","products","need","want","looking"]);
-  const rawTerms=searchText.replace(/[^\p{L}\p{N}\s-]/gu," ").split(/[\s-]+/u).filter(Boolean);
-  const terms=[...new Set(rawTerms.filter(x=>[...x].length>1&&!stopWords.has(x)&&!/^\d+(?:\.\d+)?$/.test(x)))].slice(-12);
-  const searchTerms=[...new Set([...(categoryMatch?categoryMatch[2]:[]),...terms])].slice(0,14);
-  const budgetText=message+" "+(recentUserContext?recentUserContext:"");
-  const budgetMatches=[...budgetText.matchAll(/(?:₹|rs\.?\s*|inr\s*)?([0-9][0-9,]*(?:\.[0-9]+)?)\s*(k|thousand|lakh)?/gi)];
+  const stopWords=new Set(["best","good","top","show","find","search","recommend","recommendation","suggest","me","some","any","the","a","an","for","of","in","on","with","and","or","please","under","below","less","than","upto","up","to","maximum","max","budget","price","cost","within","around","rupees","rupee","rs","inr","₹","buy","purchase","product","products","need","want","looking","available"]);
+  const queryText=followUpIntent&&!explicitCategory?message+" "+recentUserContext:message;
+  const rawTerms=queryText.toLowerCase().replace(/[^\p{L}\p{N}\s-]/gu," ").split(/[\s-]+/u).filter(Boolean);
+  const terms=[...new Set(rawTerms.filter(x=>[...x].length>1&&!stopWords.has(x)&&!/^\d+(?:\.\d+)?$/.test(x)))].slice(0,12);
+  const searchTerms=[...new Set([...(categoryMatch?categoryMatch.terms:[]),...terms])].slice(0,14);
+  const budgetMatches=[...message.matchAll(/(?:₹|rs\.?\s*|inr\s*)?([0-9][0-9,]*(?:\.[0-9]+)?)\s*(k|thousand|lakh)?/gi)];
   const upperBudget=/\b(under|below|less than|upto|up to|max(?:imum)?|within)\b/i.test(message);
   const amounts=budgetMatches.map(m=>{let n=Number(String(m[1]).replace(/,/g,""));if(m[2])n*=m[2].toLowerCase()==="lakh"?100000:1000;return n;}).filter(n=>Number.isFinite(n)&&n>=1000&&n<=100000000);
   const maxBudget=upperBudget&&amounts.length?Math.min(...amounts):null;
   const productFilter={tenant_id:tenantId,is_active:{$ne:false}};
-  const searchableFields=["name","title","brand","manufacturer","model","category","category_id","description","product_id","sku","tags","specifications.processor","specifications.graphics","specifications.model_number","specifications.ram","specifications.storage","specifications.display_size","specifications.operating_system"];
-  if(productIntent&&searchTerms.length)productFilter.$or=searchTerms.map(term=>({$or:searchableFields.map(field=>({[field]:{$regex:term.replace(/[.*+?^${}()|[\]\\]/g,"\\$&"),$options:"i"}}))})).flat();
-  if(categoryMatch){const categoryPattern=String(categoryMatch[0]).replace(/[.*+?^${}()|[\]\\]/g,"\\$&");productFilter.$and=[...(productFilter.$and||[]),{$or:[{category:{$regex:categoryPattern,$options:"i"}},{category_id:{$regex:categoryPattern,$options:"i"}},{name:{$regex:categoryPattern,$options:"i"}},{title:{$regex:categoryPattern,$options:"i"}}]}];}
+  const searchableFields=["name","title","brand","manufacturer","model","category","category_id","description","product_id","sku","tags","specifications.processor","specifications.graphics","specifications.model_number","specifications.product_type","specifications.product_category","specifications.ram","specifications.storage","specifications.display_size","specifications.display_type","specifications.operating_system"];
+  const safeRegex=value=>String(value).replace(/[.*+?^|()[\]\\]/g,"\\$&");
+  if(productIntent&&searchTerms.length)productFilter.$or=searchTerms.map(term=>({$or:searchableFields.map(field=>({[field]:{$regex:safeRegex(term),$options:"i"}}))})).flat();
+  if(categoryMatch){
+    const categoryFields=["category","category_id","name","title","description","tags","specifications.product_type","specifications.product_category","specifications.display_type"];
+    productFilter.$and=[...(productFilter.$and||[]),{$or:categoryFields.map(field=>({[field]:{$regex:categoryMatch.filter.source,$options:"i"}}))}];
+  }
   if(maxBudget!==null)productFilter.price={$lte:maxBudget};
   let products=[];
-  if(productIntent&&(searchTerms.length||maxBudget!==null)){
-    products=await d.collection("products").find(productFilter,{projection:{_id:0,product_id:1,name:1,brand:1,category:1,price:1,currency:1,stock_quantity:1,availability:1,description:1,variants:1,image_url:1,specifications:1}}).sort({featured:-1,price:1}).limit(12).toArray();
+  if(productIntent&&searchTerms.length){
+    products=await d.collection("products").find(productFilter,{projection:{_id:0,product_id:1,name:1,brand:1,category:1,price:1,currency:1,stock_quantity:1,availability:1,stock_status:1,description:1,variants:1,image_url:1,specifications:1,tags:1}}).sort({featured:-1,price:1}).limit(12).toArray();
   }
   // Retrieve FAQ answers only from configured, tenant-owned knowledge records.
   const faqTerms=[...new Set(message.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(w=>[...w].length>2))].slice(0,8);
@@ -305,7 +309,7 @@ app.post("/api/v1/chat/message",async(req,res)=>{
     try{faqContext=await d.collection("faqs").find({tenant_id:tenantId,is_active:{$ne:false},$or:faqOr},{projection:{_id:0,question:1,answer:1,category:1}}).limit(5).toArray();}catch{}
   }
   // This storefront operates in India: normalize all displayed catalogue currency to INR.
-  const catalogue=products.map(p=>({product_id:p.product_id,name:p.name,brand:p.brand,category:p.category,price:p.price,currency:"INR",stock_quantity:p.stock_quantity,availability:p.availability,image_url:p.image_url,variants:p.variants,description:String(p.description||"").slice(0,260)}));
+  const catalogue=products.map(p=>({product_id:p.product_id,name:p.name,brand:p.brand,category:p.category,price:p.price,currency:"INR",stock_status:(Number(p.stock_quantity)>0||/^(in stock|available)$/i.test(String(p.availability||p.stock_status||"")))?"In Stock":"Out of Stock",availability:p.availability,image_url:p.image_url,variants:p.variants,description:String(p.description||"").slice(0,260),specifications:p.specifications}));
   const languageHint=clean(req.body?.language,40);
   const system="You are DemoStore's helpful, natural and trustworthy multilingual shopping assistant. Reply in the language used by the latest customer message (English, Hindi or Bengali). Keep product names, brands, model numbers, specifications, IDs and catalogue values exactly as supplied. Be conversational and concise, and use prior conversation context to understand follow-ups, preferences and comparisons. Do not repeatedly ask for preferences when the customer has given enough information. If a request is ambiguous in a way that changes the answer, ask exactly one short, specific clarification question before assuming. If you do not have reliable information, clearly say you do not know; never invent store policies, delivery timelines, warranty terms, order status or other facts. Answer FAQs only from the supplied verified FAQ records. For product discovery, use the live catalogue results; recommend suitable matching products based on the customer's stated use, category, budget and specifications. If the category is unclear, ask one focused question or offer relevant available categories. If there are no matching products, say so honestly and suggest a useful refinement. Never invent products, prices, discounts, stock, delivery dates or IDs. For every recommended product, use exactly [Product name](product:EXACT_PRODUCT_ID), with an ID matching supplied catalogue data. All prices must use ₹ (INR), formatted for India. Never claim an order was placed or a cart changed; direct checkout requests to the cart. Never output raw JSON, database dumps or Markdown tables. Use clean short paragraphs and bullets. "+"Live catalogue data: "+JSON.stringify(catalogue)+" Verified FAQ records: "+JSON.stringify(faqContext)+" Available product categories: "+JSON.stringify(categoryContext);
   const groq=await fetch("https://api.groq.com/openai/v1/chat/completions",{method:"POST",headers:{"Authorization":"Bearer "+groqApiKey,"Content-Type":"application/json"},body:JSON.stringify({model:process.env.GROQ_MODEL||"openai/gpt-oss-120b",temperature:0.25,max_completion_tokens:800,messages:[{role:"system",content:system},...history,{role:"user",content:message}]})});
