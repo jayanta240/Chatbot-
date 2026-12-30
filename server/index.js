@@ -267,7 +267,7 @@ app.post("/api/v1/chat/message",async(req,res)=>{
     ["appliance",/\b(washing machine|microwave|mixer|blender|appliance)\b/i,["washing machine","microwave","mixer","blender","appliance"]]
   ];
   const categoryMatch=categoryMap.find(([,rx])=>rx.test(searchText));
-  const categoryDiscoveryIntent=/\\b(categories|category|what do you sell|what products|catalogue|catalog|product range)\\b/i.test(message);
+  const categoryDiscoveryIntent=/\b(categories|category|what do you sell|what products|catalogue|catalog|product range)\b/i.test(message);
   let categoryContext=[];
   if(categoryDiscoveryIntent){
     try{categoryContext=await d.collection("products").aggregate([
