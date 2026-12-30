@@ -14,29 +14,45 @@
  var send=document.createElement("button");send.type="submit";send.textContent="Send";send.style.cssText="border:0;border-radius:9px;padding:0 14px;background:#245bd7;color:white;font-weight:700;cursor:pointer";composer.append(input,send);
  var status=document.createElement("div");status.style.cssText="padding:0 12px;color:#a33b3b;font-size:12px";
  function appendInline(parent,text,products){
-  var re=/\*\*([\s\S]+?)\*\*|\[([^\]]+)\]\(product:([^\)]+)\)/g,last=0,match;
+  // Accept both standard Markdown links and the escaped form sometimes returned by the model.
+  text=String(text||"").replace(/\\*\\*\\s*(\\[([^\\]]+)\\]\\s*\\\\?\\(product:([^)\\\\]+)\\\\?\\))\\s*\\*\\*/g,"$1");
+  var re=/\\[([^\\]]+)\\]\\s*\\\\?\\(product:([^)\\\\]+)\\\\?\\)|\\*\\*([\\s\\S]+?)\\*\\*/g,last=0,match;
   while((match=re.exec(text))){
    if(match.index>last)parent.appendChild(document.createTextNode(text.slice(last,match.index)));
-   if(match[1]!==undefined){var strong=document.createElement("strong");strong.textContent=match[1];parent.appendChild(strong);}
-   else{var id=match[3].trim(),name=match[2],p=(products||[]).find(function(x){return String(x.product_id)===id;})||(products||[]).find(function(x){return String(x.name||"").trim().toLowerCase()===name.trim().toLowerCase();});var link=document.createElement("a");link.href=p?"/?product="+encodeURIComponent(p.product_id):"#";link.textContent=name;link.style.cssText="color:#245dcc;font-weight:700;text-decoration:underline;text-underline-offset:3px";if(!p)link.addEventListener("click",function(e){e.preventDefault();});parent.appendChild(link);}
+   if(match[1]!==undefined){
+    var id=match[2].trim(),name=match[1].trim(),p=(products||[]).find(function(x){return String(x.product_id)===id;})||(products||[]).find(function(x){return String(x.name||"").trim().toLowerCase()===name.toLowerCase();});
+    var link=document.createElement("a");link.href=p&&p.product_id?"/?product="+encodeURIComponent(p.product_id):"#";link.textContent=name;link.style.cssText="color:#174ea6;font-weight:700;text-decoration:none;border-bottom:1px solid currentColor";
+    if(!p||!p.product_id)link.addEventListener("click",function(e){e.preventDefault();});
+    parent.appendChild(link);
+   }else{var strong=document.createElement("strong");strong.textContent=match[3];parent.appendChild(strong);}
    last=re.lastIndex;
   }
   if(last<text.length)parent.appendChild(document.createTextNode(text.slice(last)));
  }
  function renderAnswer(el,text,products){
-  el.replaceChildren();var lines=String(text||"").replace(/\r/g,"").split("\n"),list=null;
+  el.replaceChildren();var lines=String(text||"").replace(/\\r/g,"").split("\\n"),list=null;
   function flush(){if(list){el.appendChild(list);list=null;}}
-  lines.forEach(function(raw){
-   var line=raw.trim();if(!line){flush();return;}
-   var h=line.match(/^(#{1,3})\s+(.+)$/);
-   if(h){flush();var heading=document.createElement("h3");appendInline(heading,h[2],products);el.appendChild(heading);return;}
-   if(/^[-*•]\s+/.test(line)){if(!list){list=document.createElement("ul");}var li=document.createElement("li");appendInline(li,line.replace(/^[-*•]\s+/,""),products);list.appendChild(li);return;}
-   if(/^\s*\|?[-:| ]+\|?\s*$/.test(line)){flush();return;}
-   flush();var p=document.createElement("p");appendInline(p,line,products);el.appendChild(p);
-  });flush();
+  function isProductLine(line){return /\\[([^\\]]+)\\]\\s*\\\\?\\(product:/.test(line);}
+  for(var i=0;i<lines.length;i++){
+   var line=lines[i].trim();if(!line){flush();continue;}
+   var h=line.match(/^(#{1,3})\\s+(.+)$/);
+   if(h){flush();var heading=document.createElement("h3");heading.style.cssText="margin:9px 0 3px;font-size:15px;color:#17345f";appendInline(heading,h[2],products);el.appendChild(heading);continue;}
+   if(/^[-*•]\\s+/.test(line)&&isProductLine(line)){
+    flush();var item=document.createElement("div");item.style.cssText="padding:10px 11px;margin:5px 0;border:1px solid #e5ebf3;border-radius:10px;background:#fbfcff";
+    var name=document.createElement("div");name.style.cssText="font-size:13px;line-height:1.55";appendInline(name,line.replace(/^[-*•]\\s+/,""),products);item.appendChild(name);
+    var details=document.createElement("ul");details.style.cssText="margin:5px 0 0;padding-left:18px;color:#53647a;font-size:12px";
+    while(i+1<lines.length&&/^\\s*[-*•]\\s+/.test(lines[i+1])&&!isProductLine(lines[i+1].trim())){
+     i++;var detail=document.createElement("li");detail.style.marginTop="2px";appendInline(detail,lines[i].trim().replace(/^[-*•]\\s+/,""),products);details.appendChild(detail);
+    }
+    if(details.childNodes.length)item.appendChild(details);el.appendChild(item);continue;
+   }
+   if(/^[-*•]\\s+/.test(line)){if(!list){list=document.createElement("ul");list.style.cssText="margin:5px 0;padding-left:20px"}var li=document.createElement("li");li.style.margin="3px 0";appendInline(li,line.replace(/^[-*•]\\s+/,""),products);list.appendChild(li);continue;}
+   if(/^\\s*\\|?[-:| ]+\\|?\\s*$/.test(line)){flush();continue;}
+   flush();var p=document.createElement("p");p.style.cssText="margin:5px 0";appendInline(p,line,products);el.appendChild(p);
+  }flush();
  }
  function bubble(role,text,products){var el=document.createElement("div");el.style.cssText="align-self:"+(role==="user"?"flex-end":"flex-start")+";max-width:92%;white-space:normal;overflow-wrap:anywhere;line-height:1.65;padding:13px 15px;border-radius:15px;background:"+(role==="user"?"#245bd7":"#fff")+";color:"+(role==="user"?"#fff":"#263449")+";border:"+(role==="user"?"0":"1px solid #e4eaf2")+";font:14px/1.65 system-ui,-apple-system,Segoe UI,sans-serif;box-shadow:"+(role==="user"?"none":"0 1px 3px #14264a0a");if(role==="assistant"){el.style.minWidth="0";renderAnswer(el,text,products||[]);}else el.textContent=text;thread.appendChild(el);thread.scrollTop=thread.scrollHeight;return el;}
- function productCards(parent,products){if(!products||!products.length)return;var wrap=document.createElement("div");wrap.style.cssText="display:grid;gap:8px;margin-top:10px";products.slice(0,4).forEach(function(p){var card=document.createElement("a");card.href=p.product_id?"/?product="+encodeURIComponent(p.product_id):"#";card.style.cssText="display:flex;gap:10px;align-items:center;padding:9px;border:1px solid #e0e7f1;border-radius:10px;background:#f4f7fc;color:#34445d;font-size:12px;text-decoration:none";if(!p.product_id)card.addEventListener("click",function(e){e.preventDefault();});if(p.image_url){var img=document.createElement("img");img.src=p.image_url;img.alt=p.name||"Product";img.loading="lazy";img.style.cssText="width:64px;height:64px;object-fit:contain;border-radius:7px;background:#fff;flex:none";card.appendChild(img);}var details=document.createElement("span");details.style.cssText="min-width:0;display:block";var name=document.createElement("b");name.textContent=p.name||"Product";var info=document.createElement("span");var numericPrice=Number(p.price);var price=Number.isFinite(numericPrice)&&p.price!==null&&p.price!==""?"₹"+numericPrice.toLocaleString("en-IN"):String(p.price||"Price unavailable");info.textContent=price+" · "+((Number(p.stock_quantity)||0)>0?String(p.stock_quantity)+" in stock":"Stock unavailable");info.style.cssText="display:block;margin-top:4px;color:#64748b;font-size:11px";details.append(name,info);card.appendChild(details);wrap.appendChild(card);});parent.appendChild(wrap);}
+ function productCards(parent,products){if(!products||!products.length)return;var wrap=document.createElement("div");wrap.style.cssText="display:grid;gap:8px;margin-top:10px";products.slice(0,4).forEach(function(p){var card=document.createElement("a");card.href=p.product_id?"/?product="+encodeURIComponent(p.product_id):"#";card.style.cssText="display:flex;gap:10px;align-items:center;padding:9px;border:1px solid #e0e7f1;border-radius:10px;background:#f4f7fc;color:#34445d;font-size:12px;text-decoration:none";if(!p.product_id)card.addEventListener("click",function(e){e.preventDefault();});if(p.image_url){var img=document.createElement("img");img.src=p.image_url;img.alt=p.name||"Product";img.loading="lazy";img.style.cssText="width:64px;height:64px;object-fit:contain;border-radius:7px;background:#fff;flex:none";card.appendChild(img);}var details=document.createElement("span");details.style.cssText="min-width:0;display:block";var name=document.createElement("b");name.textContent=p.name||"Product";var info=document.createElement("span");var numericPrice=Number(p.price);var price=Number.isFinite(numericPrice)&&p.price!==null&&p.price!==""?"₹"+numericPrice.toLocaleString("en-IN"):String(p.price||"Price unavailable");var inStock=(Number(p.stock_quantity)>0)||String(p.availability||"").toLowerCase()==="in stock"||String(p.availability||"").toLowerCase()==="available";info.textContent=price+" · "+(inStock?"In Stock":"Out of Stock");info.style.cssText="display:block;margin-top:4px;color:#64748b;font-size:11px";details.append(name,info);card.appendChild(details);wrap.appendChild(card);});parent.appendChild(wrap);}
  bubble("assistant","Hello! I'm your shopping assistant. Tell me what you're looking for, your budget, or what you'd like to compare.");
  async function submit(event){event.preventDefault();var message=input.value.trim();if(!message||send.disabled)return;input.value="";status.textContent="";bubble("user",message);send.disabled=true;send.textContent="…";var loading=bubble("assistant","Checking the live catalogue…");try{var a=await auth();var headers={"Content-Type":"application/json"};if(a.token)headers.Authorization="Bearer "+a.token;if(a.customer){var key="demo_customer_chat_session_"+a.customer.customer_id;var saved=localStorage.getItem(key);if(saved&&sessionId.indexOf("guest-")===0)sessionId=saved;if(!sessionId||sessionId.indexOf("guest-")===0)sessionId=await customerSession();localStorage.setItem(key,sessionId);}var response=await fetch("/api/v1/chat/message",{method:"POST",headers:headers,body:JSON.stringify({session_id:sessionId,message:message})});var data=await response.json();if(!response.ok)throw new Error(data.error==="assistant_not_configured"?"The assistant is not configured yet. Please contact the store.":data.error==="assistant_provider_error"?"The AI service could not respond. Please try again shortly.":data.error||"Unable to get a response.");renderAnswer(loading,data.data.answer||"I could not prepare a response.",data.data.products||[]);productCards(loading,data.data.products);}catch(error){loading.textContent="Sorry, I couldn't connect right now. Please try again.";status.textContent=error.message||"Connection error";}finally{send.disabled=false;send.textContent="Send";thread.scrollTop=thread.scrollHeight;}}
  composer.addEventListener("submit",submit);close.onclick=function(){panel.style.display="none"};button.onclick=function(){panel.style.display=panel.style.display==="none"?"flex":"none";if(panel.style.display==="flex")input.focus()};
