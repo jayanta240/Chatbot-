@@ -28,6 +28,25 @@ npm run build
 npm start
 ```
 
+## Chat assistant knowledge and FAQs
+
+The chat endpoint uses the live `products` collection for natural-language product discovery, recommendation context and category discovery. It also reads tenant-scoped FAQ records from a MongoDB `faqs` collection.
+
+FAQ document shape:
+
+```json
+{
+  "tenant_id": "DEMO_001",
+  "question": "What is the return policy?",
+  "answer": "Add the store's verified return policy here.",
+  "category": "returns",
+  "keywords": ["return", "refund", "exchange"],
+  "is_active": true
+}
+```
+
+Only add answers that reflect the store's actual published policies. If no verified FAQ record is available, the assistant is instructed not to invent delivery, warranty, payment or return information. FAQ management UI is not included in this backend update.
+
 ## Environment
 
 Copy `.env.example` into your local environment for development. In production, configure variables in Hostinger's Node.js app settings. Never commit credentials.
