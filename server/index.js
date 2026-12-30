@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { MongoClient } from "mongodb";
 import { randomBytes, createHash, scrypt as scryptCallback, timingSafeEqual } from "node:crypto";
 import { promisify } from "node:util";
+import { URL } from "node:url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(__dirname, "..");
@@ -235,6 +236,44 @@ app.get("/api/v1/orders/mine",async(req,res)=>{try{const d=await getDb(),c=d&&aw
 
 app.get("/api/v1/chat/conversations",async(req,res)=>{try{const d=await getDb();if(!d)return res.status(503).json({error:"database_not_configured"});const c=await who(d,req);if(!c)return res.status(401).json({error:"authentication_required"});const data=await d.collection("conversations").find({tenant_id:tenantId,customer_id:c.customer_id},{projection:{_id:0,session_id:1,title:1,created_at:1,updated_at:1,message_count:1,language:1}}).sort({updated_at:-1}).limit(100).toArray();res.json({data});}catch(e){console.error("chat.conversations",e);res.status(500).json({error:"chat_history_unavailable"});}});
 app.post("/api/v1/chat/conversations",async(req,res)=>{try{const d=await getDb();if(!d)return res.status(503).json({error:"database_not_configured"});const c=await who(d,req);if(!c)return res.status(401).json({error:"authentication_required"});const session_id="chat_"+randomBytes(18).toString("hex");const now=new Date();const conversation={tenant_id:tenantId,customer_id:c.customer_id,session_id,channel:"storefront",title:"New conversation",created_at:now,updated_at:now,last_message_at:now,message_count:0};await d.collection("conversations").insertOne(conversation);res.status(201).json({data:{session_id,title:conversation.title,created_at:now,updated_at:now,message_count:0}});}catch(e){console.error("chat.conversation.create",e);res.status(500).json({error:"chat_conversation_create_failed"});}});
+
+function requireAdmin(req,res,next){
+ const expected=String(process.env.ADMIN_API_KEY||"").trim();
+ const supplied=String(req.headers["x-admin-key"]||"").trim();
+ if(!expected)return res.status(503).json({error:"admin_key_not_configured"});
+ if(!supplied||supplied!==expected)return res.status(401).json({error:"admin_unauthorized"});
+ next();
+}
+const defaultChatSettings={personality:"Helpful shopping assistant",tone:"friendly",response_length:"balanced",response_style:"clear bullets",greeting:"Hello! I'm your shopping assistant. How can I help?",business_name:"DemoStore",website_url:"",sitemap_url:""};
+app.get("/api/v1/admin/chat-settings",requireAdmin,async(_req,res)=>{try{const d=await getDb();if(!d)return res.status(503).json({error:"database_not_configured"});const saved=await d.collection("chatbot_settings").findOne({tenant_id:tenantId},{projection:{_id:0}});res.json({data:{...defaultChatSettings,...(saved||{})}});}catch(e){console.error("admin.settings",e);res.status(500).json({error:"settings_unavailable"});}});
+app.put("/api/v1/admin/chat-settings",requireAdmin,async(req,res)=>{try{const d=await getDb();if(!d)return res.status(503).json({error:"database_not_configured"});const b=req.body||{},settings={personality:clean(b.personality,160)||defaultChatSettings.personality,tone:clean(b.tone,40)||"friendly",response_length:["concise","balanced","detailed"].includes(b.response_length)?b.response_length:"balanced",response_style:clean(b.response_style,100)||"clear bullets",greeting:clean(b.greeting,500)||defaultChatSettings.greeting,business_name:clean(b.business_name,120)||defaultChatSettings.business_name,website_url:clean(b.website_url,500),sitemap_url:clean(b.sitemap_url,500),updated_at:new Date()};await d.collection("chatbot_settings").updateOne({tenant_id:tenantId},{$set:{tenant_id:tenantId,...settings}},{upsert:true});res.json({data:settings});}catch(e){console.error("admin.settings.save",e);res.status(500).json({error:"settings_save_failed"});}});
+app.post("/api/v1/admin/website-index/sync",requireAdmin,async(req,res)=>{try{
+ const d=await getDb();if(!d)return res.status(503).json({error:"database_not_configured"});
+ const settings=await d.collection("chatbot_settings").findOne({tenant_id:tenantId})||{};
+ const start=clean(req.body?.sitemap_url||settings.sitemap_url||req.body?.website_url||settings.website_url,500);
+ if(!start)return res.status(400).json({error:"website_or_sitemap_required"});
+ const rootUrl=new URL(start);if(!["http:","https:"].includes(rootUrl.protocol))return res.status(400).json({error:"invalid_website_url"});
+ const rootHost=rootUrl.hostname;
+ const response=await fetch(start,{headers:{"User-Agent":"DemoStoreKnowledgeBot/1.0"},signal:AbortSignal.timeout(15000)});
+ if(!response.ok)throw new Error("Website returned HTTP "+response.status);
+ const body=await response.text();let urls=[];
+ if(/<urlset|<sitemapindex/i.test(body)){urls=[...body.matchAll(/<loc>\s*([^<]+)\s*<\/loc>/gi)].map(m=>m[1].trim()).slice(0,100);}
+ else urls=[start];
+ if(!urls.length)urls=[start];
+ const docs=[];
+ for(const raw of urls){try{
+  const u=new URL(raw);if(u.hostname!==rootHost||!["http:","https:"].includes(u.protocol))continue;
+  const page=raw===start?{ok:true,text:async()=>body}:await fetch(raw,{headers:{"User-Agent":"DemoStoreKnowledgeBot/1.0"},signal:AbortSignal.timeout(12000)});
+  if(!page.ok)continue;
+  const html=await page.text();
+  const title=(html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)||[])[1]||u.pathname;
+  const cleanText=html.replace(/<(script|style|noscript|svg)[^>]*>[\s\S]*?<\/\1>/gi," ").replace(/<(nav|footer|header)[^>]*>[\s\S]*?<\/\1>/gi," ").replace(/<[^>]+>/g," ").replace(/&nbsp;|&#160;/gi," ").replace(/&amp;/gi,"&").replace(/&lt;/gi,"<").replace(/&gt;/gi,">").replace(/&#39;|&apos;/gi,"'").replace(/&quot;/gi,'"').replace(/\s+/g," ").trim().slice(0,30000);
+  if(cleanText.length>80)docs.push({tenant_id:tenantId,url:raw,title:title.replace(/<[^>]+>/g," ").trim().slice(0,240),content:cleanText,content_lower:cleanText.toLowerCase(),indexed_at:new Date()});
+ }catch(e){console.warn("website.index.skip",raw,e.message);}}
+ if(docs.length){const col=d.collection("website_pages");for(const doc of docs)await col.updateOne({tenant_id:tenantId,url:doc.url},{$set:doc},{upsert:true});}
+ res.json({data:{indexed:docs.length,discovered:urls.length,host:rootHost}});
+ }catch(e){console.error("website.index",e);res.status(502).json({error:"website_index_failed",message:String(e.message||"Could not index website")});}});
+
 app.post("/api/v1/chat/message",async(req,res)=>{
  try{
   const groqApiKey=String(process.env.GROQ_API_KEY||"").trim();if(!groqApiKey)return res.status(503).json({error:"assistant_not_configured"});
@@ -278,8 +317,14 @@ app.post("/api/v1/chat/message",async(req,res)=>{
   }
   // This storefront operates in India: normalize all displayed catalogue currency to INR.
   const catalogue=products.map(p=>({product_id:p.product_id,name:p.name,brand:p.brand,category:p.category,price:p.price,currency:"INR",stock_quantity:p.stock_quantity,availability:p.availability,image_url:p.image_url,variants:p.variants,description:String(p.description||"").slice(0,260)}));
+
   const languageHint=clean(req.body?.language,40);
-  const system="You are DemoStore's professional multilingual shopping assistant. Reply in the language used by the latest customer message (English, Hindi or Bengali); if the customer explicitly asks to switch language, switch immediately and keep all conversation context. Keep product names, brand names, model numbers, technical specifications, IDs and catalogue values exactly as supplied; explain them in the customer's language. Use the full conversation history to resolve follow-ups such as 'that one', 'cheaper', 'compare these' and references to earlier brands, budgets and specifications. Retain relevant preferences within this conversation only and update them when the customer changes them. Handle multiple related or unrelated questions naturally. Reply clearly, warmly and concisely. Never output Markdown tables, pipe-separated rows, raw JSON or database dumps. Use short paragraphs, headings and clean bullets. Use **bold**, ## headings and - bullets. For every recommended product, use exactly [Product name](product:EXACT_PRODUCT_ID), with ID matching supplied catalogue data. Do not invent products, prices, discounts, delivery dates, stock or IDs. For every product request, use the live catalogue search results before asking questions. If matching products are supplied, recommend them immediately and include their exact product links. Apply any stated budget as a maximum price filter. All prices and budget references must use ₹ (INR), formatted for India; never use $, USD or convert catalogue prices. Product facts must come only from supplied live catalogue data. If the search returns no matching products, say no matching items were found and then ask one focused clarification; never claim the catalogue is unavailable unless the database query actually failed. Do not claim an order was placed or cart changed; direct checkout requests to the cart. "+(languageHint?"Customer language preference hint: "+languageHint+". ":"")+"Live catalogue data: "+JSON.stringify(catalogue);
+  const settings=await d.collection("chatbot_settings").findOne({tenant_id:tenantId})||{};
+  const words=[...new Set(message.toLowerCase().split(/\s+/).map(w=>w.replace(/[^\p{L}\p{N}]/gu,"")).filter(w=>[...w].length>=3))].slice(0,8);
+  let websiteContext=[];
+  if(words.length){const clauses=words.map(w=>({content_lower:{$regex:w.replace(/[.*+?^\${}()|[\]\\]/g,"\\$&"),$options:"i"}}));websiteContext=await d.collection("website_pages").find({tenant_id:tenantId,$or:clauses},{projection:{_id:0,url:1,title:1,content:1}}).limit(4).toArray();}
+  const responseLength=settings.response_length==="concise"?"Use 1-3 short sentences unless detail is necessary.":settings.response_length==="detailed"?"Give a thorough, well-structured explanation with useful detail.":"Use a balanced response: clear and helpful without unnecessary length.";
+  const system="You are "+(settings.business_name||"DemoStore")+"'s AI assistant. Personality: "+(settings.personality||"helpful assistant")+". Tone: "+(settings.tone||"friendly")+". Response style: "+(settings.response_style||"clear bullets")+". "+responseLength+" Reply in the language used by the latest customer message (English, Hindi or Bengali); if asked to switch, switch immediately. Use full conversation history to understand follow-ups, preferences, budgets and references. When a request is materially ambiguous, ask one focused clarification rather than guessing. If a fact is not in the supplied catalogue, website context or conversation, clearly say you cannot verify it; never invent business facts. For product requests, use live catalogue results first. If supplied matches exist, recommend relevant items and use exactly [Product name](product:EXACT_PRODUCT_ID). Never invent products, prices, discounts, stock, warranty or delivery claims. Apply stated budgets as maximum filters. All prices must use ₹ (INR), never USD. Use natural, human-like language and avoid repeating generic greetings. Do not output raw JSON or Markdown tables. "+(languageHint?"Language preference: "+languageHint+". ":"")+"Website knowledge (cite URLs in the answer when useful): "+JSON.stringify(websiteContext.map(p=>({title:p.title,url:p.url,content:p.content.slice(0,4500)})))+". Live catalogue data: "+JSON.stringify(catalogue);
   const groq=await fetch("https://api.groq.com/openai/v1/chat/completions",{method:"POST",headers:{"Authorization":"Bearer "+groqApiKey,"Content-Type":"application/json"},body:JSON.stringify({model:process.env.GROQ_MODEL||"openai/gpt-oss-120b",temperature:0.25,max_completion_tokens:800,messages:[{role:"system",content:system},...history,{role:"user",content:message}]})});
   const result=await groq.json();
   if(!groq.ok){console.error("groq.chat",groq.status,result?.error?.message||"request failed");return res.status(502).json({error:"assistant_provider_error"});}
