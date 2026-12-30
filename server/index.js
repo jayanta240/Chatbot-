@@ -264,7 +264,8 @@ app.post("/api/v1/chat/message",async(req,res)=>{
     ["desktop",/\b(desktop|pc|computer)\b/i,["desktop","computer","pc"]],
     ["refrigerator",/\b(refrigerator|fridge)\b/i,["refrigerator","fridge"]],
     ["air conditioner",/\b(ac|air conditioner|air conditioning)\b/i,["air conditioner","ac"]],
-    ["appliance",/\b(washing machine|microwave|mixer|blender|appliance)\b/i,["washing machine","microwave","mixer","blender","appliance"]]
+    ["appliance",/\b(washing machine|microwave|mixer|blender|appliance)\b/i,["washing machine","microwave","mixer","blender","appliance"]],
+    ["printer",/\b(printer|printers|printing)\b/i,["printer","printers"]]
   ];
   const categoryMatch=categoryMap.find(([,rx])=>rx.test(searchText));
   const categoryDiscoveryIntent=/\b(categories|category|what do you sell|what products|catalogue|catalog|product range)\b/i.test(message);
@@ -289,7 +290,8 @@ app.post("/api/v1/chat/message",async(req,res)=>{
   const maxBudget=upperBudget&&amounts.length?Math.min(...amounts):null;
   const productFilter={tenant_id:tenantId,is_active:{$ne:false}};
   const searchableFields=["name","title","brand","manufacturer","model","category","category_id","description","product_id","sku","tags","specifications.processor","specifications.graphics","specifications.model_number","specifications.ram","specifications.storage","specifications.display_size","specifications.operating_system"];
-  if(productIntent&&searchTerms.length)productFilter.$or=searchTerms.map(term=>({$or:searchableFields.map(field=>({[field]:{$regex:term.replace(/[|\\{}()[\]^$+*?.]/g,"\\$&"),$options:"i"}}))})).flat();
+  if(productIntent&&searchTerms.length)productFilter.$or=searchTerms.map(term=>({$or:searchableFields.map(field=>({[field]:{$regex:term.replace(/[|\\{}()[\]^$+*?.]/g,"\\  if(productIntent&&searchTerms.length)productFilter.$or=searchTerms.map(term=>({$or:searchableFields.map(field=>({[field]:{$regex:term.replace(/[|\\{}()[\]^$+*?.]/g,"\\$&"),$options:"i"}}))})).flat();"),$options:"i"}}))})).flat();
+  if(categoryMatch){const categoryRx=categoryMatch[1]==="printer"?"printer":categoryMatch[1];const categoryPattern=categoryRx.replace(/[|\\{}()[\]^$+*?.]/g,"\\  if(productIntent&&searchTerms.length)productFilter.$or=searchTerms.map(term=>({$or:searchableFields.map(field=>({[field]:{$regex:term.replace(/[|\\{}()[\]^$+*?.]/g,"\\$&"),$options:"i"}}))})).flat();");productFilter.$and=[...(productFilter.$and||[]),{$or:[{category:{$regex:categoryPattern,$options:"i"}},{category_id:{$regex:categoryPattern,$options:"i"}},{name:{$regex:categoryPattern,$options:"i"}},{title:{$regex:categoryPattern,$options:"i"}}]}];}
   if(maxBudget!==null)productFilter.price={$lte:maxBudget};
   let products=[];
   if(productIntent&&(searchTerms.length||maxBudget!==null)){
