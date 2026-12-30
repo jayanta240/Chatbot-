@@ -30,7 +30,14 @@ npm start
 
 ## Environment
 
-Copy `.env.example` into your local environment for development. In production, configure variables in Hostinger's Node.js app settings. Never commit credentials.
+Copy `.env.example` into your local environment for development. In production, configure variables in Hostinger's Node.js app settings. Never commit credentials. Set `ADMIN_API_KEY` in Hostinger to a long, random secret; the `/admin` settings screen requires this key to load and save chatbot configuration.
+
+## Chatbot configuration and website indexing
+
+- Configure `ADMIN_API_KEY` in Hostinger Node.js environment variables before using `/admin`.
+- In `/admin`, load settings with that key, then configure personality, tone, response length, formatting and greeting.
+- Enter the public website URL or sitemap URL and run **Index / refresh website pages**. Indexed page text is stored in MongoDB `website_pages` and is supplied to Groq for relevant questions.
+- The current crawler handles public, server-rendered HTML and up to 100 sitemap URLs per sync. It does not yet crawl JavaScript-rendered or login-protected pages, parse uploaded manuals/brochures, or automatically schedule refreshes.
 
 ## Delivery order
 
