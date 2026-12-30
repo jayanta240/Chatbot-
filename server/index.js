@@ -254,41 +254,41 @@ app.post("/api/v1/chat/message",async(req,res)=>{
   // and conversation history only to resolve clear follow-ups.
   const recentUserContext=history.filter(x=>x.role==="user").slice(-4).map(x=>x.content).join(" ");
   const searchText=(recentUserContext+" "+message).toLowerCase();
-  const productIntent=/\\b(buy|purchase|product|products|recommend|recommendation|suggest|show|find|search|looking for|need|want|laptop|notebook|phone|mobile|smartphone|tablet|ipad|headphone|earbud|earphone|tv|television|monitor|desktop|computer|refrigerator|fridge|washing machine|air conditioner|camera|watch|keyboard|mouse)\\b/i.test(message);
+  const productIntent=/\b(buy|purchase|product|products|recommend|recommendation|suggest|show|find|search|looking for|need|want|laptop|notebook|phone|mobile|smartphone|tablet|ipad|headphone|earbud|earphone|tv|television|monitor|desktop|computer|refrigerator|fridge|washing machine|air conditioner|camera|watch|keyboard|mouse)\b/i.test(message);
   const categoryMap=[
-    ["laptop",/\\b(laptop|laptops|notebook|notebooks)\\b/i,["laptop","notebook"]],
-    ["mobile",/\\b(phone|phones|mobile|mobiles|smartphone|smartphones)\\b/i,["mobile","phone","smartphone"]],
-    ["tablet",/\\b(tablet|tablets|ipad)\\b/i,["tablet","ipad"]],
-    ["audio",/\\b(headphone|headphones|earbuds|earphones|speaker|speakers)\\b/i,["headphone","earbud","earphone","speaker"]],
-    ["television",/\\b(tv|television|smart tv)\\b/i,["tv","television"]],
-    ["desktop",/\\b(desktop|pc|computer)\\b/i,["desktop","computer","pc"]],
-    ["refrigerator",/\\b(refrigerator|fridge)\\b/i,["refrigerator","fridge"]],
-    ["air conditioner",/\\b(ac|air conditioner|air conditioning)\\b/i,["air conditioner","ac"]],
-    ["appliance",/\\b(washing machine|microwave|mixer|blender|appliance)\\b/i,["washing machine","microwave","mixer","blender","appliance"]]
+    ["laptop",/\b(laptop|laptops|notebook|notebooks)\b/i,["laptop","notebook"]],
+    ["mobile",/\b(phone|phones|mobile|mobiles|smartphone|smartphones)\b/i,["mobile","phone","smartphone"]],
+    ["tablet",/\b(tablet|tablets|ipad)\b/i,["tablet","ipad"]],
+    ["audio",/\b(headphone|headphones|earbuds|earphones|speaker|speakers)\b/i,["headphone","earbud","earphone","speaker"]],
+    ["television",/\b(tv|television|smart tv)\b/i,["tv","television"]],
+    ["desktop",/\b(desktop|pc|computer)\b/i,["desktop","computer","pc"]],
+    ["refrigerator",/\b(refrigerator|fridge)\b/i,["refrigerator","fridge"]],
+    ["air conditioner",/\b(ac|air conditioner|air conditioning)\b/i,["air conditioner","ac"]],
+    ["appliance",/\b(washing machine|microwave|mixer|blender|appliance)\b/i,["washing machine","microwave","mixer","blender","appliance"]]
   ];
   const categoryMatch=categoryMap.find(([,rx])=>rx.test(searchText));
   const stopWords=new Set(["best","good","top","show","find","search","recommend","recommendation","suggest","me","some","any","the","a","an","for","of","in","on","with","and","or","please","under","below","less","than","upto","up","to","maximum","max","budget","price","cost","within","around","rupees","rupee","rs","inr","₹","buy","purchase","product","products","need","want","looking"]);
-  const rawTerms=searchText.replace(/[^\\p{L}\\p{N}\\s-]/gu," ").split(/[\\s-]+/u).filter(Boolean);
-  const terms=[...new Set(rawTerms.filter(x=>[...x].length>1&&!stopWords.has(x)&&!/^\\d+(?:\\.\\d+)?$/.test(x)))].slice(-12);
+  const rawTerms=searchText.replace(/[^\p{L}\p{N}\s-]/gu," ").split(/[\s-]+/u).filter(Boolean);
+  const terms=[...new Set(rawTerms.filter(x=>[...x].length>1&&!stopWords.has(x)&&!/^\d+(?:\.\d+)?$/.test(x)))].slice(-12);
   const searchTerms=[...new Set([...(categoryMatch?categoryMatch[2]:[]),...terms])].slice(0,14);
   const budgetText=message+" "+(recentUserContext?recentUserContext:"");
-  const budgetMatches=[...budgetText.matchAll(/(?:₹|rs\\.?\\s*|inr\\s*)?([0-9][0-9,]*(?:\\.[0-9]+)?)\\s*(k|thousand|lakh)?/gi)];
-  const upperBudget=/\\b(under|below|less than|upto|up to|max(?:imum)?|within)\\b/i.test(message);
+  const budgetMatches=[...budgetText.matchAll(/(?:₹|rs\.?\s*|inr\s*)?([0-9][0-9,]*(?:\.[0-9]+)?)\s*(k|thousand|lakh)?/gi)];
+  const upperBudget=/\b(under|below|less than|upto|up to|max(?:imum)?|within)\b/i.test(message);
   const amounts=budgetMatches.map(m=>{let n=Number(String(m[1]).replace(/,/g,""));if(m[2])n*=m[2].toLowerCase()==="lakh"?100000:1000;return n;}).filter(n=>Number.isFinite(n)&&n>=1000&&n<=100000000);
   const maxBudget=upperBudget&&amounts.length?Math.min(...amounts):null;
   const productFilter={tenant_id:tenantId,is_active:{$ne:false}};
   const searchableFields=["name","title","brand","manufacturer","model","category","category_id","description","product_id","sku","tags","specifications.processor","specifications.graphics","specifications.model_number","specifications.ram","specifications.storage","specifications.display_size","specifications.operating_system"];
-  if(productIntent&&searchTerms.length)productFilter.$or=searchTerms.map(term=>({$or:searchableFields.map(field=>({[field]:{$regex:term.replace(/[|\\\\{}()[\\]^$+*?.]/g,"\\\\$&"),$options:"i"}}))})).flat();
+  if(productIntent&&searchTerms.length)productFilter.$or=searchTerms.map(term=>({$or:searchableFields.map(field=>({[field]:{$regex:term.replace(/[|\\{}()[\]^$+*?.]/g,"\\$&"),$options:"i"}}))})).flat();
   if(maxBudget!==null)productFilter.price={$lte:maxBudget};
   let products=[];
   if(productIntent&&(searchTerms.length||maxBudget!==null)){
     products=await d.collection("products").find(productFilter,{projection:{_id:0,product_id:1,name:1,brand:1,category:1,price:1,currency:1,stock_quantity:1,availability:1,description:1,variants:1,image_url:1,specifications:1}}).sort({featured:-1,price:1}).limit(12).toArray();
   }
   // Retrieve FAQ answers only from configured, tenant-owned knowledge records.
-  const faqTerms=[...new Set(message.toLowerCase().split(/[^\\p{L}\\p{N}]+/u).filter(w=>[...w].length>2))].slice(0,8);
+  const faqTerms=[...new Set(message.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(w=>[...w].length>2))].slice(0,8);
   let faqContext=[];
   if(faqTerms.length){
-    const faqOr=faqTerms.map(w=>({$or:[{question:{$regex:w.replace(/[|\\\\{}()[\\]^$+*?.]/g,"\\\\$&"),$options:"i"}},{answer:{$regex:w.replace(/[|\\\\{}()[\\]^$+*?.]/g,"\\\\$&"),$options:"i"}},{keywords:{$regex:w.replace(/[|\\\\{}()[\\]^$+*?.]/g,"\\\\$&"),$options:"i"}}]})).flat();
+    const faqOr=faqTerms.map(w=>({$or:[{question:{$regex:w.replace(/[|\\{}()[\]^$+*?.]/g,"\\$&"),$options:"i"}},{answer:{$regex:w.replace(/[|\\{}()[\]^$+*?.]/g,"\\$&"),$options:"i"}},{keywords:{$regex:w.replace(/[|\\{}()[\]^$+*?.]/g,"\\$&"),$options:"i"}}]})).flat();
     try{faqContext=await d.collection("faqs").find({tenant_id:tenantId,is_active:{$ne:false},$or:faqOr},{projection:{_id:0,question:1,answer:1,category:1}}).limit(5).toArray();}catch{}
   }
   // This storefront operates in India: normalize all displayed catalogue currency to INR.
