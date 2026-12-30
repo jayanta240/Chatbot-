@@ -14,9 +14,8 @@
  var send=document.createElement("button");send.type="submit";send.textContent="Send";send.style.cssText="border:0;border-radius:9px;padding:0 14px;background:#245bd7;color:white;font-weight:700;cursor:pointer";composer.append(input,send);
  var status=document.createElement("div");status.style.cssText="padding:0 12px;color:#a33b3b;font-size:12px";
  function appendInline(parent,text,products){
-  // Accept both standard Markdown links and the escaped form sometimes returned by the model.
-  text=String(text||"").replace(/\\*\\*\\s*(\\[([^\\]]+)\\]\\s*\\\\?\\(product:([^)\\\\]+)\\\\?\\))\\s*\\*\\*/g,"$1");
-  var re=/\\[([^\\]]+)\\]\\s*\\\\?\\(product:([^)\\\\]+)\\\\?\\)|\\*\\*([\\s\\S]+?)\\*\\*/g,last=0,match;
+  text=String(text||"").replace(/\*\*\s*(\[([^\]]+)\]\s*\\?\(product:([^)\\]+)\\?\))\s*\*\*/g,"$1");
+  var re=/\[([^\]]+)\]\s*\\?\(product:([^)\\]+)\\?\)|\*\*([\s\S]+?)\*\*/g,last=0,match;
   while((match=re.exec(text))){
    if(match.index>last)parent.appendChild(document.createTextNode(text.slice(last,match.index)));
    if(match[1]!==undefined){
@@ -30,24 +29,24 @@
   if(last<text.length)parent.appendChild(document.createTextNode(text.slice(last)));
  }
  function renderAnswer(el,text,products){
-  el.replaceChildren();var lines=String(text||"").replace(/\\r/g,"").split("\\n"),list=null;
+  el.replaceChildren();var lines=String(text||"").replace(/\r/g,"").split("\n"),list=null;
   function flush(){if(list){el.appendChild(list);list=null;}}
-  function isProductLine(line){return /\\[([^\\]]+)\\]\\s*\\\\?\\(product:/.test(line);}
+  function isProductLine(line){return /\[([^\]]+)\]\s*\\?\(product:/.test(line);}
   for(var i=0;i<lines.length;i++){
    var line=lines[i].trim();if(!line){flush();continue;}
-   var h=line.match(/^(#{1,3})\\s+(.+)$/);
+   var h=line.match(/^(#{1,3})\s+(.+)$/);
    if(h){flush();var heading=document.createElement("h3");heading.style.cssText="margin:9px 0 3px;font-size:15px;color:#17345f";appendInline(heading,h[2],products);el.appendChild(heading);continue;}
-   if(/^[-*•]\\s+/.test(line)&&isProductLine(line)){
+   if(/^[-*•]\s+/.test(line)&&isProductLine(line)){
     flush();var item=document.createElement("div");item.style.cssText="padding:10px 11px;margin:5px 0;border:1px solid #e5ebf3;border-radius:10px;background:#fbfcff";
-    var name=document.createElement("div");name.style.cssText="font-size:13px;line-height:1.55";appendInline(name,line.replace(/^[-*•]\\s+/,""),products);item.appendChild(name);
+    var name=document.createElement("div");name.style.cssText="font-size:13px;line-height:1.55";appendInline(name,line.replace(/^[-*•]\s+/,""),products);item.appendChild(name);
     var details=document.createElement("ul");details.style.cssText="margin:5px 0 0;padding-left:18px;color:#53647a;font-size:12px";
-    while(i+1<lines.length&&/^\\s*[-*•]\\s+/.test(lines[i+1])&&!isProductLine(lines[i+1].trim())){
-     i++;var detail=document.createElement("li");detail.style.marginTop="2px";appendInline(detail,lines[i].trim().replace(/^[-*•]\\s+/,""),products);details.appendChild(detail);
+    while(i+1<lines.length&&/^\s*[-*•]\s+/.test(lines[i+1])&&!isProductLine(lines[i+1].trim())){
+     i++;var detail=document.createElement("li");detail.style.marginTop="2px";appendInline(detail,lines[i].trim().replace(/^[-*•]\s+/,""),products);details.appendChild(detail);
     }
     if(details.childNodes.length)item.appendChild(details);el.appendChild(item);continue;
    }
-   if(/^[-*•]\\s+/.test(line)){if(!list){list=document.createElement("ul");list.style.cssText="margin:5px 0;padding-left:20px"}var li=document.createElement("li");li.style.margin="3px 0";appendInline(li,line.replace(/^[-*•]\\s+/,""),products);list.appendChild(li);continue;}
-   if(/^\\s*\\|?[-:| ]+\\|?\\s*$/.test(line)){flush();continue;}
+   if(/^[-*•]\s+/.test(line)){if(!list){list=document.createElement("ul");list.style.cssText="margin:5px 0;padding-left:20px"}var li=document.createElement("li");li.style.margin="3px 0";appendInline(li,line.replace(/^[-*•]\s+/,""),products);list.appendChild(li);continue;}
+   if(/^\s*\|?[-:| ]+\|?\s*$/.test(line)){flush();continue;}
    flush();var p=document.createElement("p");p.style.cssText="margin:5px 0";appendInline(p,line,products);el.appendChild(p);
   }flush();
  }
