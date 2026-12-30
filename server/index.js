@@ -254,7 +254,7 @@ app.post("/api/v1/chat/message",async(req,res)=>{
   const recentUserContext=history.filter(x=>x.role==="user").slice(-4).map(x=>x.content).join(" ");
   const followUpIntent=/\b(it|that|those|these|same|cheaper|more expensive|compare|another|other options|show more|under|below|within|budget|price)\b/i.test(message);
   const categoryMap=[
-    {key:"monitor",rx:/\b(monitors?|computer displays?|gaming displays?|led displays?|lcd displays?|pc screens?)\b/i,terms:["monitor","monitors","display","screen"],filter:/\b(monitor|display|computer screen|pc screen)\b/i},
+    {key:"monitor",rx:/\b(monitors?|computer displays?|gaming displays?|led displays?|lcd displays?|pc screens?)\b/i,terms:["monitor","monitors","display","screen"],filter:/\b(monitors?|computer monitors?|pc monitors?|gaming monitors?|led monitors?|lcd monitors?)\b/i},
     {key:"printer",rx:/\b(printers?|printing)\b/i,terms:["printer","printers"],filter:/\bprinter\b/i},
     {key:"laptop",rx:/\b(laptops?|notebooks?)\b/i,terms:["laptop","notebook"],filter:/\b(laptop|notebook)\b/i},
     {key:"mobile",rx:/\b(phones?|mobiles?|smartphones?)\b/i,terms:["mobile","phone","smartphone"],filter:/\b(mobile|phone|smartphone)\b/i},
@@ -293,7 +293,7 @@ app.post("/api/v1/chat/message",async(req,res)=>{
   const safeRegex=value=>String(value).replace(/[.*+?^|()[\]\\]/g,"\\$&");
   if(productIntent&&searchTerms.length)productFilter.$or=searchTerms.map(term=>({$or:searchableFields.map(field=>({[field]:{$regex:safeRegex(term),$options:"i"}}))})).flat();
   if(categoryMatch){
-    const categoryFields=["category","category_id","name","title","description","tags","specifications.product_type","specifications.product_category","specifications.display_type"];
+    const categoryFields=["category","category_id","name","title","tags","specifications.product_type","specifications.product_category"];
     productFilter.$and=[...(productFilter.$and||[]),{$or:categoryFields.map(field=>({[field]:{$regex:categoryMatch.filter.source,$options:"i"}}))}];
   }
   if(maxBudget!==null)productFilter.price={$lte:maxBudget};
