@@ -291,7 +291,7 @@ app.post("/api/v1/chat/message",async(req,res)=>{
   const productFilter={tenant_id:tenantId,is_active:{$ne:false}};
   const searchableFields=["name","title","brand","manufacturer","model","category","category_id","description","product_id","sku","tags","specifications.processor","specifications.graphics","specifications.model_number","specifications.ram","specifications.storage","specifications.display_size","specifications.operating_system"];
   if(productIntent&&searchTerms.length)productFilter.$or=searchTerms.map(term=>({$or:searchableFields.map(field=>({[field]:{$regex:term.replace(/[.*+?^${}()|[\]\\]/g,"\\$&"),$options:"i"}}))})).flat();
-  if(categoryMatch){const categoryPattern=categoryMatch[1].replace(/[.*+?^${}()|[\]\\]/g,"\\$&");productFilter.$and=[...(productFilter.$and||[]),{$or:[{category:{$regex:categoryPattern,$options:"i"}},{category_id:{$regex:categoryPattern,$options:"i"}},{name:{$regex:categoryPattern,$options:"i"}},{title:{$regex:categoryPattern,$options:"i"}}]}];}
+  if(categoryMatch){const categoryPattern=String(categoryMatch[0]).replace(/[.*+?^${}()|[\]\\]/g,"\\$&");productFilter.$and=[...(productFilter.$and||[]),{$or:[{category:{$regex:categoryPattern,$options:"i"}},{category_id:{$regex:categoryPattern,$options:"i"}},{name:{$regex:categoryPattern,$options:"i"}},{title:{$regex:categoryPattern,$options:"i"}}]}];}
   if(maxBudget!==null)productFilter.price={$lte:maxBudget};
   let products=[];
   if(productIntent&&(searchTerms.length||maxBudget!==null)){
