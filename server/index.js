@@ -250,36 +250,51 @@ app.post("/api/v1/chat/message",async(req,res)=>{
   if(!conversation){const now=new Date();conversation={tenant_id:tenantId,session_id:sessionId,customer_id:customer?.customer_id||null,channel:"storefront",title:message.slice(0,72),created_at:now,updated_at:now,last_message_at:now,message_count:0};await conversations.insertOne(conversation);}
   const prior=await messages.find({tenant_id:tenantId,session_id:sessionId},{projection:{_id:0,role:1,content:1}}).sort({created_at:-1}).limit(16).toArray();
   const history=prior.reverse().filter(x=>["user","assistant"].includes(x.role)).map(x=>({role:x.role,content:String(x.content||"").slice(0,3000)}));
-  // Build a catalogue-first search query. Include recent customer turns so budget/category
-  // follow-ups (for example, "under 50000") refine the previous product request.
-  // Include recent user turns so budget/category follow-ups refine the previous request.
-  const recentUserContext=history.filter(x=>x.role==="user").slice(-3).map(x=>x.content).join(" ");
+  // Classify the request before searching. Use the latest turn for new constraints,
+  // and conversation history only to resolve clear follow-ups.
+  const recentUserContext=history.filter(x=>x.role==="user").slice(-4).map(x=>x.content).join(" ");
   const searchText=(recentUserContext+" "+message).toLowerCase();
-  const amountMatches=[...searchText.matchAll(/(?:₹|rs\.?\s*|inr\s*)?([0-9][0-9,]*(?:\.[0-9]+)?)\s*(k|thousand|lakh)?/gi)];
-  const amounts=amountMatches.map(m=>{let n=Number(String(m[1]).replace(/,/g,""));if(m[2])n*=m[2].toLowerCase()==="lakh"?100000:1000;return n;}).filter(n=>Number.isFinite(n)&&n>=1000&&n<=100000000);
-  const hasUpperBudget=/\b(under|below|less than|upto|up to|max(?:imum)?)\b|₹|\brs\.?\s*|\binr\b/i.test(searchText);
-  const maxBudget=hasUpperBudget&&amounts.length?Math.min(...amounts):null;
-  const stopWords=new Set(["best","good","top","show","find","search","recommend","recommendation","suggest","me","some","any","the","a","an","for","of","in","on","with","and","or","please","under","below","less","than","upto","up","to","maximum","max","budget","price","cost","within","around","rupees","rupee","rs","inr","₹","laptop","laptops","notebook","notebooks"]);
-  const rawTerms=searchText.replace(/[^\p{L}\p{N}\s-]/gu," ").split(/[\s-]+/u).filter(Boolean);
-  const terms=[...new Set(rawTerms.filter(x=>[...x].length>1&&!stopWords.has(x)&&! /^\d+(?:\.\d+)?$/.test(x)))].slice(-10);
-  const categoryTerms=[];
-  if(/\b(laptop|laptops|notebook|notebooks)\b/i.test(searchText))categoryTerms.push("laptop","laptops","notebook","notebooks");
-  if(/\b(phone|phones|mobile|mobiles|smartphone|smartphones)\b/i.test(searchText))categoryTerms.push("phone","mobile","smartphone");
-  if(/\b(headphone|headphones|earbuds|earphones)\b/i.test(searchText))categoryTerms.push("headphone","earbuds","earphone");
-  if(/\b(tablet|tablets|ipad)\b/i.test(searchText))categoryTerms.push("tablet","ipad");
-  const searchTerms=[...new Set([...categoryTerms,...terms])];
+  const productIntent=/\\b(buy|purchase|product|products|recommend|recommendation|suggest|show|find|search|looking for|need|want|laptop|notebook|phone|mobile|smartphone|tablet|ipad|headphone|earbud|earphone|tv|television|monitor|desktop|computer|refrigerator|fridge|washing machine|air conditioner|camera|watch|keyboard|mouse)\\b/i.test(message);
+  const categoryMap=[
+    ["laptop",/\\b(laptop|laptops|notebook|notebooks)\\b/i,["laptop","notebook"]],
+    ["mobile",/\\b(phone|phones|mobile|mobiles|smartphone|smartphones)\\b/i,["mobile","phone","smartphone"]],
+    ["tablet",/\\b(tablet|tablets|ipad)\\b/i,["tablet","ipad"]],
+    ["audio",/\\b(headphone|headphones|earbuds|earphones|speaker|speakers)\\b/i,["headphone","earbud","earphone","speaker"]],
+    ["television",/\\b(tv|television|smart tv)\\b/i,["tv","television"]],
+    ["desktop",/\\b(desktop|pc|computer)\\b/i,["desktop","computer","pc"]],
+    ["refrigerator",/\\b(refrigerator|fridge)\\b/i,["refrigerator","fridge"]],
+    ["air conditioner",/\\b(ac|air conditioner|air conditioning)\\b/i,["air conditioner","ac"]],
+    ["appliance",/\\b(washing machine|microwave|mixer|blender|appliance)\\b/i,["washing machine","microwave","mixer","blender","appliance"]]
+  ];
+  const categoryMatch=categoryMap.find(([,rx])=>rx.test(searchText));
+  const stopWords=new Set(["best","good","top","show","find","search","recommend","recommendation","suggest","me","some","any","the","a","an","for","of","in","on","with","and","or","please","under","below","less","than","upto","up","to","maximum","max","budget","price","cost","within","around","rupees","rupee","rs","inr","₹","buy","purchase","product","products","need","want","looking"]);
+  const rawTerms=searchText.replace(/[^\\p{L}\\p{N}\\s-]/gu," ").split(/[\\s-]+/u).filter(Boolean);
+  const terms=[...new Set(rawTerms.filter(x=>[...x].length>1&&!stopWords.has(x)&&!/^\\d+(?:\\.\\d+)?$/.test(x)))].slice(-12);
+  const searchTerms=[...new Set([...(categoryMatch?categoryMatch[2]:[]),...terms])].slice(0,14);
+  const budgetText=message+" "+(recentUserContext?recentUserContext:"");
+  const budgetMatches=[...budgetText.matchAll(/(?:₹|rs\\.?\\s*|inr\\s*)?([0-9][0-9,]*(?:\\.[0-9]+)?)\\s*(k|thousand|lakh)?/gi)];
+  const upperBudget=/\\b(under|below|less than|upto|up to|max(?:imum)?|within)\\b/i.test(message);
+  const amounts=budgetMatches.map(m=>{let n=Number(String(m[1]).replace(/,/g,""));if(m[2])n*=m[2].toLowerCase()==="lakh"?100000:1000;return n;}).filter(n=>Number.isFinite(n)&&n>=1000&&n<=100000000);
+  const maxBudget=upperBudget&&amounts.length?Math.min(...amounts):null;
   const productFilter={tenant_id:tenantId,is_active:{$ne:false}};
-  const searchableFields=["name","title","brand","manufacturer","model","category","category_id","description","product_id","sku","tags","specifications.processor","specifications.graphics","specifications.model_number","specifications.product_type","specifications.ram","specifications.storage","specifications.display_size"];
-  if(searchTerms.length)productFilter.$or=searchTerms.map(term=>({$or:searchableFields.map(field=>({[field]:{$regex:term.replace(/[|\\{}()[\]^$+*?.]/g,"\\$&"),$options:"i"}}))})).flat();
+  const searchableFields=["name","title","brand","manufacturer","model","category","category_id","description","product_id","sku","tags","specifications.processor","specifications.graphics","specifications.model_number","specifications.ram","specifications.storage","specifications.display_size","specifications.operating_system"];
+  if(productIntent&&searchTerms.length)productFilter.$or=searchTerms.map(term=>({$or:searchableFields.map(field=>({[field]:{$regex:term.replace(/[|\\\\{}()[\\]^$+*?.]/g,"\\\\$&"),$options:"i"}}))})).flat();
   if(maxBudget!==null)productFilter.price={$lte:maxBudget};
   let products=[];
-  if(searchTerms.length||maxBudget!==null){
-    products=await d.collection("products").find(productFilter,{projection:{_id:0,product_id:1,name:1,brand:1,category:1,price:1,currency:1,stock_quantity:1,availability:1,description:1,variants:1,image_url:1}}).sort({featured:-1,price:1}).limit(8).toArray();
+  if(productIntent&&(searchTerms.length||maxBudget!==null)){
+    products=await d.collection("products").find(productFilter,{projection:{_id:0,product_id:1,name:1,brand:1,category:1,price:1,currency:1,stock_quantity:1,availability:1,description:1,variants:1,image_url:1,specifications:1}}).sort({featured:-1,price:1}).limit(12).toArray();
+  }
+  // Retrieve FAQ answers only from configured, tenant-owned knowledge records.
+  const faqTerms=[...new Set(message.toLowerCase().split(/[^\\p{L}\\p{N}]+/u).filter(w=>[...w].length>2))].slice(0,8);
+  let faqContext=[];
+  if(faqTerms.length){
+    const faqOr=faqTerms.map(w=>({$or:[{question:{$regex:w.replace(/[|\\\\{}()[\\]^$+*?.]/g,"\\\\$&"),$options:"i"}},{answer:{$regex:w.replace(/[|\\\\{}()[\\]^$+*?.]/g,"\\\\$&"),$options:"i"}},{keywords:{$regex:w.replace(/[|\\\\{}()[\\]^$+*?.]/g,"\\\\$&"),$options:"i"}}]})).flat();
+    try{faqContext=await d.collection("faqs").find({tenant_id:tenantId,is_active:{$ne:false},$or:faqOr},{projection:{_id:0,question:1,answer:1,category:1}}).limit(5).toArray();}catch{}
   }
   // This storefront operates in India: normalize all displayed catalogue currency to INR.
   const catalogue=products.map(p=>({product_id:p.product_id,name:p.name,brand:p.brand,category:p.category,price:p.price,currency:"INR",stock_quantity:p.stock_quantity,availability:p.availability,image_url:p.image_url,variants:p.variants,description:String(p.description||"").slice(0,260)}));
   const languageHint=clean(req.body?.language,40);
-  const system="You are DemoStore's professional multilingual shopping assistant. Reply in the language used by the latest customer message (English, Hindi or Bengali); if the customer explicitly asks to switch language, switch immediately and keep all conversation context. Keep product names, brand names, model numbers, technical specifications, IDs and catalogue values exactly as supplied; explain them in the customer's language. Use the full conversation history to resolve follow-ups such as 'that one', 'cheaper', 'compare these' and references to earlier brands, budgets and specifications. Retain relevant preferences within this conversation only and update them when the customer changes them. Handle multiple related or unrelated questions naturally. Reply clearly, warmly and concisely. Never output Markdown tables, pipe-separated rows, raw JSON or database dumps. Use short paragraphs, headings and clean bullets. Use **bold**, ## headings and - bullets. For every recommended product, use exactly [Product name](product:EXACT_PRODUCT_ID), with ID matching supplied catalogue data. Do not invent products, prices, discounts, delivery dates, stock or IDs. For every product request, use the live catalogue search results before asking questions. If matching products are supplied, recommend them immediately and include their exact product links. Apply any stated budget as a maximum price filter. All prices and budget references must use ₹ (INR), formatted for India; never use $, USD or convert catalogue prices. Product facts must come only from supplied live catalogue data. If the search returns no matching products, say no matching items were found and then ask one focused clarification; never claim the catalogue is unavailable unless the database query actually failed. Do not claim an order was placed or cart changed; direct checkout requests to the cart. "+(languageHint?"Customer language preference hint: "+languageHint+". ":"")+"Live catalogue data: "+JSON.stringify(catalogue);
+  const system="You are DemoStore's helpful, natural and trustworthy multilingual shopping assistant. Reply in the language used by the latest customer message (English, Hindi or Bengali). Keep product names, brands, model numbers, specifications, IDs and catalogue values exactly as supplied. Be conversational and concise, and use prior conversation context to understand follow-ups, preferences and comparisons. Do not repeatedly ask for preferences when the customer has given enough information. If a request is ambiguous in a way that changes the answer, ask exactly one short, specific clarification question before assuming. If you do not have reliable information, clearly say you do not know; never invent store policies, delivery timelines, warranty terms, order status or other facts. Answer FAQs only from the supplied verified FAQ records. For product discovery, use the live catalogue results; recommend suitable matching products based on the customer's stated use, category, budget and specifications. If the category is unclear, ask one focused question or offer relevant available categories. If there are no matching products, say so honestly and suggest a useful refinement. Never invent products, prices, discounts, stock, delivery dates or IDs. For every recommended product, use exactly [Product name](product:EXACT_PRODUCT_ID), with an ID matching supplied catalogue data. All prices must use ₹ (INR), formatted for India. Never claim an order was placed or a cart changed; direct checkout requests to the cart. Never output raw JSON, database dumps or Markdown tables. Use clean short paragraphs and bullets. "+"Live catalogue data: "+JSON.stringify(catalogue)+" Verified FAQ records: "+JSON.stringify(faqContext);
   const groq=await fetch("https://api.groq.com/openai/v1/chat/completions",{method:"POST",headers:{"Authorization":"Bearer "+groqApiKey,"Content-Type":"application/json"},body:JSON.stringify({model:process.env.GROQ_MODEL||"openai/gpt-oss-120b",temperature:0.25,max_completion_tokens:800,messages:[{role:"system",content:system},...history,{role:"user",content:message}]})});
   const result=await groq.json();
   if(!groq.ok){console.error("groq.chat",groq.status,result?.error?.message||"request failed");return res.status(502).json({error:"assistant_provider_error"});}
