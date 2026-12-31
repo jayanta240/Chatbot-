@@ -70,7 +70,7 @@ function ChatAnswer({content,products,onProductClick}:{content:string;products:a
       flush();blocks.push(<h4 key={index}>{inline(line.slice(headingLevel+1).trim())}</h4>);return;
     }
     if(line==="---"||line==="***"){flush();return;}
-    if(/^\s*\|.*\|\s*$/.test(line)){flush();return;}
+    if((line.match(/\|/g)||[]).length>=2){flush();return;}
     if(line.startsWith("- ")||line.startsWith("* ")||line.startsWith("• ")){
       list.push(line.slice(2).trim());return;
     }
