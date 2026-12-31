@@ -50,3 +50,17 @@
 .chatHistoryPanel>button{display:grid;gap:3px;text-align:left;border:1px solid #e5ebf3;background:#f8faff;border-radius:8px;padding:8px 10px;color:#253b5d;cursor:pointer}
 .chatHistoryPanel>button span{font-size:12px;font-weight:650;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .chatHistoryPanel>button small,.chatHistoryPanel>p{font-size:10px;color:#718096;margin:0}
+
+
+/* Visual product recommendations inside the shopping assistant */
+.chatProducts{display:grid;gap:10px;margin-top:13px;padding-top:12px;border-top:1px solid #e9eef5}
+.chatProductsHeading{font-size:12px;font-weight:800;color:#203b67;margin-bottom:1px}
+.chatProductCard{display:grid;grid-template-columns:82px minmax(0,1fr);gap:11px;padding:10px;border:1px solid #e0e7f1;border-radius:12px;background:#fff;min-width:0}
+.chatProductImage{width:82px;height:88px;border:0;border-radius:8px;background:#f5f7fb;display:flex;align-items:center;justify-content:center;padding:5px;color:#8493a8;cursor:pointer}
+.chatProductImage img{width:100%;height:100%;object-fit:contain}
+.chatProductInfo{display:flex;align-items:flex-start;flex-direction:column;gap:4px;min-width:0}
+.chatProductName{border:0;background:none;padding:0;text-align:left;color:#214f9b;font:inherit;font-size:12px;line-height:1.4;font-weight:750;cursor:pointer}
+.chatProductPrice{font-size:15px;color:#172b4d}
+.chatProductStock{font-size:10px;color:#27804c;font-weight:700}
+.chatProductSpecs{font-size:10px;line-height:1.4;color:#68788e;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.chatProductDetails{display:inline-flex;align-items:center;gap:4px;margin-top:3px;border:0;background:none;padding:0;color:#2862c9;font-size:11px;font-weight:700;cursor:pointer}
