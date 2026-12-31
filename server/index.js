@@ -320,7 +320,15 @@ app.post("/api/v1/chat/message",async(req,res)=>{
   if(!groq.ok){console.error("groq.chat",groq.status,result?.error?.message||"request failed");return res.status(502).json({error:"assistant_provider_error"});}
   const answer=String(result.choices?.[0]?.message?.content||"I couldn't prepare a response just now. Please try again.");
   const linkedProductIds=[...answer.matchAll(/\[([^\]]+)\]\s*\\?\(product:([^\)\\]+)\\?\)/g)].map(match=>match[2].trim());
-  const recommendedProducts=catalogue.filter(product=>linkedProductIds.includes(String(product.product_id)));
+  // Resolve exact product names from the trusted catalogue as a fallback when
+  // the model forgets the special product-link syntax required by the widget.
+  const normalizedAnswer=answer.toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
+  const namedProductIds=catalogue.filter(product=>{
+    const name=String(product.name||"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
+    return name.length>=5&&normalizedAnswer.includes(name);
+  }).map(product=>String(product.product_id));
+  const recommendationIds=[...new Set([...linkedProductIds,...namedProductIds])];
+  const recommendedProducts=catalogue.filter(product=>recommendationIds.includes(String(product.product_id))).slice(0,5);
   const now=new Date();
   await messages.insertMany([{tenant_id:tenantId,session_id:sessionId,customer_id:customer?.customer_id||null,role:"user",content:message,created_at:now},{tenant_id:tenantId,session_id:sessionId,customer_id:customer?.customer_id||null,role:"assistant",content:answer,created_at:new Date(now.getTime()+1),product_ids:recommendedProducts.map(p=>p.product_id)}]);
   await conversations.updateOne({tenant_id:tenantId,session_id:sessionId,customer_id:customer?.customer_id||null},{$set:{updated_at:now,last_message_at:now,...(conversation.message_count===0?{title:message.slice(0,72)}:{})},$inc:{message_count:2}});
