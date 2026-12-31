@@ -46,7 +46,7 @@
     if(details.childNodes.length)item.appendChild(details);el.appendChild(item);continue;
    }
    if(/^[-*•]\s+/.test(line)){if(!list){list=document.createElement("ul");list.style.cssText="margin:5px 0;padding-left:20px"}var li=document.createElement("li");li.style.margin="3px 0";appendInline(li,line.replace(/^[-*•]\s+/,""),products);list.appendChild(li);continue;}
-   if(/^\s*\|.*\|\s*$/.test(line)||/^\s*\|?[-:| ]+\|?\s*$/.test(line)){flush();continue;}
+   if((line.match(/\|/g)||[]).length>=2||/^\s*\|?[-:| ]+\|?\s*$/.test(line)){flush();continue;}
    flush();var p=document.createElement("p");p.style.cssText="margin:5px 0";appendInline(p,line,products);el.appendChild(p);
   }flush();
  }
